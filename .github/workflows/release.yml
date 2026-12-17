@@ -1,0 +1,57 @@
+name: Release package
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    name: Build deploy zip (with vendor/)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, sqlite3, gd, mbstring, fileinfo, openssl, zip, curl
+          tools: composer:v2
+          coverage: none
+
+      - name: Install production dependencies
+        run: composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Build deploy package (no .env, no data/)
+        run: |
+          set -euo pipefail
+          rm -rf build
+          mkdir -p build
+          cp -R public src templates vendor .env.example .htaccess composer.json composer.lock README.md SPEC.md build/
+          cd build
+          zip -rq ../memos-site-deploy.zip .
+          cd ..
+          ls -lh memos-site-deploy.zip
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: memos-site-deploy
+          path: memos-site-deploy.zip
+          if-no-files-found: error
+
+      - name: Attach to GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --title "Release $GITHUB_REF_NAME" \
+                 --notes "Deploy package with vendor/. Does not contain .env or data/."
+          gh release upload "$GITHUB_REF_NAME" memos-site-deploy.zip --clobber

@@ -1,0 +1,24 @@
+{% extends 'layout.html.twig' %}
+{% block title %}登录 · {{ settings.site_title }}{% endblock %}
+{% block content %}
+<div class="form-page">
+  <div class="form-card form-card-narrow">
+    <h1 class="page-title">登录</h1>
+    {% if error %}<div class="alert alert-error" role="alert">{{ error }}</div>{% endif %}
+    <form method="post" action="/login" class="stack-form">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="next" value="{{ next }}">
+      <div class="field">
+        <label for="username" class="field-label">用户名</label>
+        <input id="username" name="username" type="text" class="input" value="{{ username }}" required autocomplete="username" autofocus>
+      </div>
+      <div class="field">
+        <label for="password" class="field-label">密码</label>
+        <input id="password" name="password" type="password" class="input" required autocomplete="current-password">
+      </div>
+      <button type="submit" class="btn btn-primary btn-block">登录</button>
+    </form>
+    <p class="form-footnote">还没有账号？<a href="/register">注册</a></p>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: PHP 8.3 lint + HTTP acceptance tests
+    runs-on: ubuntu-latest
+    env:
+      APP_ENV: testing
+      APP_URL: http://127.0.0.1:8080
+      TEST_BASE_URL: http://127.0.0.1:8080
+      SESSION_SECRET: ci-session-secret-0123456789abcdef0123456789abcdef
+      SETUP_TOKEN: ci-setup-token-0123456789abcdef0123456789abcdef
+      OWNER_RECOVERY_TOKEN: ""
+      DB_PATH: ${{ github.workspace }}/data/test.sqlite
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, sqlite3, gd, mbstring, fileinfo, openssl, zip, curl
+          tools: composer:v2
+          coverage: none
+
+      - name: Validate composer.json
+        run: composer validate --strict
+
+      - name: Install production dependencies
+        run: composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Lint PHP syntax
+        run: find src public tests -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: Start built-in server
+        run: |
+          php -S 127.0.0.1:8080 -t public public/index.php > /tmp/php-server.log 2>&1 &
+          echo $! > /tmp/php-server.pid
+          for i in $(seq 1 40); do
+            if curl -fsS -o /dev/null http://127.0.0.1:8080/; then
+              echo "Server is ready"
+              exit 0
+            fi
+            sleep 0.25
+          done
+          echo "Server failed to start"
+          cat /tmp/php-server.log || true
+          exit 1
+
+      - name: Run HTTP acceptance tests
+        run: php tests/run.php
+
+      - name: Show logs on failure
+        if: failure()
+        run: |
+          echo "--- php server log ---"
+          cat /tmp/php-server.log || true
+          echo "--- app log ---"
+          cat data/logs/app.log || true

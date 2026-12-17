@@ -1,0 +1,50 @@
+{% extends 'layout.html.twig' %}
+{% block title %}搜索{% if q %} · {{ q }}{% endif %} · {{ settings.site_title }}{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <div>
+    <h1 class="page-title">搜索</h1>
+    <p class="page-subtitle">按正文、标签、作者用户名或显示名搜索</p>
+  </div>
+</section>
+
+<form class="search-page-form" action="/search" method="get" role="search">
+  <input class="input" type="search" name="q" value="{{ q }}" maxlength="100" placeholder="输入关键词…" aria-label="搜索关键词">
+  {% if active_tag %}<input type="hidden" name="tag" value="{{ active_tag }}">{% endif %}
+  <button class="btn btn-primary" type="submit">搜索</button>
+</form>
+
+{% if active_tag %}
+  <p class="filter-note">标签筛选：#{{ active_tag }} · <a href="/search{% if q %}?q={{ q|url_encode }}{% endif %}">清除标签</a></p>
+{% endif %}
+
+{% if has_query %}
+  <p class="page-subtitle result-count">共找到 {{ pagination.total }} 条笔记</p>
+  {% if groups is not empty %}
+    {% for group in groups %}
+    <section class="memo-group" data-date="{{ group.key }}">
+      <h2 class="group-heading">{{ group.label }}</h2>
+      <div class="memo-list">
+        {% for memo in group.memos %}
+          {% include 'partials/_memo_card.html.twig' %}
+        {% endfor %}
+      </div>
+    </section>
+    {% endfor %}
+    {% include 'partials/_pagination.html.twig' %}
+  {% else %}
+    <div class="empty-state">
+      <div class="empty-icon" aria-hidden="true">⌕</div>
+      <h2>没有找到匹配的笔记</h2>
+      <p>换个关键词试试，或检查可见范围。</p>
+      <a class="btn btn-primary" href="/">回到时间线</a>
+    </div>
+  {% endif %}
+{% else %}
+  <div class="empty-state">
+    <div class="empty-icon" aria-hidden="true">⌕</div>
+    <h2>输入关键词开始搜索</h2>
+    <p>可以搜索笔记正文、#标签 以及作者。</p>
+  </div>
+{% endif %}
+{% endblock %}

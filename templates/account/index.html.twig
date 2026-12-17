@@ -1,0 +1,38 @@
+{% extends 'layout.html.twig' %}
+{% block title %}账户设置 · {{ settings.site_title }}{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <div>
+    <h1 class="page-title">账户设置</h1>
+    <p class="page-subtitle">管理你的个人资料与登录密码</p>
+  </div>
+</section>
+
+{% if error %}<div class="alert alert-error" role="alert">{{ error }}</div>{% endif %}
+
+<section class="card">
+  <h2 class="card-title">个人资料</h2>
+  <dl class="info-list">
+    <div><dt>用户名</dt><dd>@{{ current_user.username }}</dd></div>
+    <div><dt>角色</dt><dd>{% if current_user.role == 'owner' %}<span class="badge badge-owner">站长</span>{% else %}普通用户{% endif %}</dd></div>
+    <div><dt>注册时间</dt><dd>{{ absolute_time(current_user.created_at, timezone) }}</dd></div>
+  </dl>
+  <form method="post" action="/account" class="stack-form">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="field">
+      <label class="field-label" for="display_name">显示名</label>
+      <input class="input" id="display_name" name="display_name" type="text" value="{{ display_name }}" required maxlength="30">
+      <p class="field-hint">显示在笔记卡片与用户主页，修改后所有笔记的作者名同步更新。</p>
+    </div>
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary">保存资料</button>
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <h2 class="card-title">密码与安全</h2>
+  <p>登录会话有效期为 30 天。修改密码后会立即退出其他设备上的登录，并轮换当前设备的会话。</p>
+  <p><a class="btn btn-ghost" href="/account/password">修改密码</a></p>
+</section>
+{% endblock %}

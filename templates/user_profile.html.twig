@@ -1,0 +1,44 @@
+{% extends 'layout.html.twig' %}
+{% block title %}{{ profile.display_name }} (@{{ profile.username }}) · {{ settings.site_title }}{% endblock %}
+{% block content %}
+<section class="profile-card card">
+  <span class="avatar avatar-lg" style="--avatar-bg: {{ avatar_color(profile.id) }}">{{ initial(profile.display_name) }}</span>
+  <div class="profile-info">
+    <h1 class="page-title">{{ profile.display_name }}{% if profile.role == 'owner' %} <span class="badge badge-owner">站长</span>{% endif %}</h1>
+    <p class="page-subtitle">@{{ profile.username }} · 加入于 {{ absolute_time(profile.created_at, timezone) }}</p>
+    <p class="page-subtitle">{{ pagination.total }} 条可见笔记</p>
+  </div>
+</section>
+
+{% if pinned_memos is not empty %}
+<section class="memo-group memo-group-pinned" aria-label="置顶笔记">
+  <h2 class="group-heading">置顶</h2>
+  <div class="memo-list">
+    {% for memo in pinned_memos %}
+      {% include 'partials/_memo_card.html.twig' %}
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if groups is not empty %}
+  {% for group in groups %}
+  <section class="memo-group" data-date="{{ group.key }}">
+    <h2 class="group-heading">{{ group.label }}</h2>
+    <div class="memo-list">
+      {% for memo in group.memos %}
+        {% include 'partials/_memo_card.html.twig' %}
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+{% elseif pinned_memos is empty %}
+  <div class="empty-state">
+    <div class="empty-icon" aria-hidden="true">✎</div>
+    <h2>还没有可见的笔记</h2>
+    <p>这个用户暂时没有你可见的笔记。</p>
+  </div>
+{% endif %}
+
+{% include 'partials/_pagination.html.twig' %}
+{% endblock %}

@@ -1,0 +1,10 @@
+{% extends 'layout.html.twig' %}
+{% block title %}笔记详情 · {{ settings.site_title }}{% endblock %}
+{% block content %}
+<div class="detail-head">
+  <a class="btn btn-text" href="/">← 返回时间线</a>
+</div>
+<div class="memo-detail">
+  {% include 'partials/_memo_card.html.twig' %}
+</div>
+{% endblock %}

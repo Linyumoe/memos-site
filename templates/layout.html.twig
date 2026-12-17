@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="{{ settings.default_seed_color }}">
+{% if settings.allow_indexing == '1' %}
+<meta name="robots" content="index, follow">
+{% else %}
+<meta name="robots" content="noindex, nofollow">
+{% endif %}
+<title>{% block title %}{{ settings.site_title }}{% endblock %}</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<a class="skip-link" href="#main">跳到正文</a>
+<header class="app-bar">
+  <div class="app-bar-inner">
+    <a class="brand" href="/">{{ settings.site_title }}</a>
+    <form class="search-box" action="/search" method="get" role="search">
+      <input type="search" name="q" placeholder="搜索笔记、标签、作者" maxlength="100" aria-label="搜索">
+      <button type="submit" class="btn btn-ghost btn-sm">搜索</button>
+    </form>
+    <nav class="app-nav" aria-label="主导航">
+      {% if current_user %}
+        <a href="/memos/new" class="btn btn-primary btn-sm">写笔记</a>
+        <a href="/u/{{ current_user.username|url_encode }}" class="user-chip" title="我的主页">
+          <span class="avatar avatar-sm" style="--avatar-bg: {{ avatar_color(current_user.id) }}">{{ initial(current_user.display_name) }}</span>
+          <span class="user-chip-name">{{ current_user.display_name }}</span>
+          {% if current_user.role == 'owner' %}<span class="badge badge-owner">站长</span>{% endif %}
+        </a>
+        <a href="/account" class="btn btn-text">账户</a>
+        {% if current_user.role == 'owner' %}<a href="/admin" class="btn btn-text">后台</a>{% endif %}
+        <form action="/logout" method="post" class="inline-form">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <button type="submit" class="btn btn-text">退出</button>
+        </form>
+      {% else %}
+        <a href="/login" class="btn btn-text">登录</a>
+        <a href="/register" class="btn btn-primary btn-sm">注册</a>
+      {% endif %}
+    </nav>
+  </div>
+</header>
+<main class="page" id="main">
+  {% if flash %}<div class="flash flash-{{ flash.type }}" role="status">{{ flash.message }}</div>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+<footer class="site-footer">
+  {% if settings.footer_note %}<p>{{ settings.footer_note }}</p>{% endif %}
+  {% if settings.icp_number %}<p><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">{{ settings.icp_number }}</a></p>{% endif %}
+  {% if settings.police_number %}<p>{{ settings.police_number }}</p>{% endif %}
+  <p>© {{ "now"|date("Y") }} {{ settings.site_title }}</p>
+</footer>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

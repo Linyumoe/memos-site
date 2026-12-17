@@ -1,0 +1,69 @@
+{% extends 'layout.html.twig' %}
+{% block title %}{{ setup_mode ? '站点初始化' : '注册' }} · {{ settings.site_title }}{% endblock %}
+{% block content %}
+<div class="form-page">
+  <div class="form-card form-card-narrow">
+    {% if setup_mode %}
+      <h1 class="page-title">站点初始化</h1>
+      <p class="page-subtitle">这是站点的首次初始化：创建的第一个账号将成为站长（所有者），拥有最高权限。</p>
+      {% if not setup_token_configured %}
+        <div class="alert alert-error" role="alert">服务器尚未配置 SETUP_TOKEN（至少 24 位），无法初始化站点。请先在 .env 中设置后重试。</div>
+      {% endif %}
+    {% else %}
+      <h1 class="page-title">注册</h1>
+    {% endif %}
+    {% if error %}<div class="alert alert-error" role="alert">{{ error }}</div>{% endif %}
+
+    {% if setup_mode %}
+      {% set disabled = not setup_token_configured %}
+      <form method="post" action="/register" class="stack-form">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <div class="field">
+          <label class="field-label" for="username">用户名</label>
+          <input class="input" id="username" name="username" type="text" value="{{ username }}" required minlength="2" maxlength="20" autocomplete="username" {{ disabled ? 'disabled' : '' }}>
+          <p class="field-hint">2–20 位中英文、数字、下划线或连字符，唯一且不区分大小写。</p>
+        </div>
+        <div class="field">
+          <label class="field-label" for="password">密码</label>
+          <input class="input" id="password" name="password" type="password" required minlength="8" maxlength="72" autocomplete="new-password" {{ disabled ? 'disabled' : '' }}>
+          <p class="field-hint">8–72 个字符，建议 10 位以上。</p>
+        </div>
+        <div class="field">
+          <label class="field-label" for="password_confirm">确认密码</label>
+          <input class="input" id="password_confirm" name="password_confirm" type="password" required minlength="8" maxlength="72" autocomplete="new-password" {{ disabled ? 'disabled' : '' }}>
+        </div>
+        <div class="field">
+          <label class="field-label" for="setup_token">初始化口令</label>
+          <input class="input" id="setup_token" name="setup_token" type="password" required autocomplete="off" {{ disabled ? 'disabled' : '' }}>
+          <p class="field-hint">填写服务器 .env 中的 SETUP_TOKEN。</p>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" {{ disabled ? 'disabled' : '' }}>创建站长账号并完成初始化</button>
+      </form>
+    {% elseif registration_open %}
+      <form method="post" action="/register" class="stack-form">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <div class="field">
+          <label class="field-label" for="username">用户名</label>
+          <input class="input" id="username" name="username" type="text" value="{{ username }}" required minlength="2" maxlength="20" autocomplete="username" autofocus>
+          <p class="field-hint">2–20 位中英文、数字、下划线或连字符，唯一且不区分大小写；也是你的主页地址 /u/用户名。</p>
+        </div>
+        <div class="field">
+          <label class="field-label" for="password">密码</label>
+          <input class="input" id="password" name="password" type="password" required minlength="8" maxlength="72" autocomplete="new-password">
+          <p class="field-hint">8–72 个字符，建议 10 位以上。</p>
+        </div>
+        <div class="field">
+          <label class="field-label" for="password_confirm">确认密码</label>
+          <input class="input" id="password_confirm" name="password_confirm" type="password" required minlength="8" maxlength="72" autocomplete="new-password">
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">注册</button>
+      </form>
+      <p class="form-footnote">本站无邮箱验证，忘记密码请联系站长重置。</p>
+    {% else %}
+      <div class="alert alert-info">当前暂停注册，已有账号仍可登录。</div>
+    {% endif %}
+
+    <p class="form-footnote">已有账号？<a href="/login">登录</a></p>
+  </div>
+</div>
+{% endblock %}

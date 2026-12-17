@@ -1,0 +1,19 @@
+# Defense in depth: the web server document root MUST be public/.
+# If the host points the domain at the project root by mistake, refuse access to
+# runtime data, secrets, source code, dependencies and tooling.
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(\.env|\.git|data|src|templates|vendor|tests|bin|composer\.(json|lock)|README\.md|SPEC\.md|\.github)(/|$) - [F,L]
+</IfModule>
+
+<FilesMatch "(^\.env|^composer\.(json|lock)$|^SPEC\.md$)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>

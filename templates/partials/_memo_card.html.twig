@@ -1,0 +1,38 @@
+{% set is_author = current_user and current_user.id == memo.user_id %}
+{% set can_delete = current_user and (is_author or (current_user.role == 'owner' and memo.visibility != 'private')) %}
+<article class="memo-card" id="memo-{{ memo.id }}" data-memo-id="{{ memo.id }}">
+  <header class="memo-meta">
+    <a class="avatar" href="/u/{{ memo.username|url_encode }}" aria-hidden="true" tabindex="-1" style="--avatar-bg: {{ avatar_color(memo.user_id) }}">{{ initial(memo.display_name) }}</a>
+    <div class="memo-author">
+      <div class="author-line">
+        <a class="author-name" href="/u/{{ memo.username|url_encode }}">{{ memo.display_name }}</a>
+        {% if memo.author_role == 'owner' %}<span class="badge badge-owner">站长</span>{% endif %}
+        {% if memo.visibility != 'public' %}<span class="badge badge-vis">{{ visibility_label(memo.visibility) }}</span>{% endif %}
+        {% if memo.pinned %}<span class="badge badge-pin">置顶</span>{% endif %}
+      </div>
+      <div class="author-sub">
+        <span>@{{ memo.username }}</span>
+        <span aria-hidden="true">·</span>
+        <time datetime="{{ iso_time(memo.created_at) }}" title="{{ absolute_time(memo.created_at, timezone) }}">{{ time_ago(memo.created_at) }}</time>
+      </div>
+    </div>
+  </header>
+  <div class="memo-content">{{ memo.content|content }}</div>
+  <footer class="memo-actions">
+    <a class="btn btn-text btn-sm" href="/m/{{ memo.id }}">永久链接</a>
+    <button type="button" class="btn btn-text btn-sm js-copy-link" data-copy-url="{{ app_url }}/m/{{ memo.id }}">复制链接</button>
+    {% if is_author %}
+      <a class="btn btn-text btn-sm" href="/memos/{{ memo.id }}/edit">编辑</a>
+      <form method="post" action="/memos/{{ memo.id }}/pin" class="inline-form">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <button type="submit" class="btn btn-text btn-sm">{{ memo.pinned ? '取消置顶' : '置顶' }}</button>
+      </form>
+    {% endif %}
+    {% if can_delete %}
+      <form method="post" action="/memos/{{ memo.id }}/delete" class="inline-form" data-confirm="确定要删除这条笔记吗？删除后无法恢复。">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <button type="submit" class="btn btn-text btn-sm btn-danger">删除</button>
+      </form>
+    {% endif %}
+  </footer>
+</article>
