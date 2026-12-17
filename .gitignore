@@ -1,13 +1,8 @@
 # Dependencies (built by GitHub Actions for the deploy package)
 /vendor/
 
-# Local runtime data: SQLite database, uploads, logs, locks
+# Local runtime data: config.php, SQLite database, uploads, logs, locks
 /data/
-
-# Secrets & environment
-/.env
-/.env.*
-!/.env.example
 
 # Deployment artifacts / backups / exports
 /deploy/

@@ -6,6 +6,8 @@ namespace App\Http\Controllers;
 
 use App\Service\AuthService;
 use App\Support\Config;
+use App\Support\Flash;
+use App\Support\RateLimiter;
 use App\Support\Settings;
 use App\View\View;
 use Psr\Http\Message\ResponseInterface;
@@ -18,25 +20,14 @@ final class AuthController extends BaseController
         Config $config,
         Settings $settings,
         AuthService $auth,
-        private \App\Support\RateLimiter $rateLimiter
+        private RateLimiter $rateLimiter
     ) {
         parent::__construct($view, $config, $settings, $auth);
     }
 
     public function showRegister(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
-        if ($this->auth->usersCount() === 0) {
-            return $this->view->render($request, $response, 'auth/register.html.twig', [
-                'setup_mode' => true,
-                'setup_token_configured' => $this->auth->setupTokenConfigured(),
-                'registration_open' => true,
-                'username' => '',
-                'error' => null,
-            ]);
-        }
         return $this->view->render($request, $response, 'auth/register.html.twig', [
-            'setup_mode' => false,
-            'setup_token_configured' => false,
             'registration_open' => $this->auth->registrationOpen(),
             'username' => '',
             'error' => null,
@@ -50,37 +41,12 @@ final class AuthController extends BaseController
         $password = (string) ($post['password'] ?? '');
         $passwordConfirm = (string) ($post['password_confirm'] ?? '');
 
-        if ($this->auth->usersCount() === 0) {
-            $setupToken = (string) ($post['setup_token'] ?? '');
-            $result = $this->auth->setup($username, $password, $passwordConfirm, $setupToken);
-            if ($result['ok']) {
-                $response = $this->withSession($response, $result);
-                $response = \App\Support\Flash::attach($response, 'success', '站点初始化完成，已创建站长账号', $this->config);
-                return $this->redirect($response, '/');
-            }
-            $status = $result['status'] === 404 ? 404 : $result['status'];
-            return $this->view->render(
-                $request,
-                $response->withStatus($status),
-                'auth/register.html.twig',
-                [
-                    'setup_mode' => true,
-                    'setup_token_configured' => $this->auth->setupTokenConfigured(),
-                    'registration_open' => true,
-                    'username' => $username,
-                    'error' => $result['error'] ?? '初始化失败',
-                ]
-            );
-        }
-
         if (!$this->auth->registrationOpen()) {
             return $this->view->render(
                 $request,
                 $response->withStatus(403),
                 'auth/register.html.twig',
                 [
-                    'setup_mode' => false,
-                    'setup_token_configured' => false,
                     'registration_open' => false,
                     'username' => $username,
                     'error' => '当前暂停注册',
@@ -92,8 +58,6 @@ final class AuthController extends BaseController
         if (!$limit['allowed']) {
             $response = $response->withStatus(429)->withHeader('Retry-After', (string) $limit['retry_after']);
             return $this->view->render($request, $response, 'auth/register.html.twig', [
-                'setup_mode' => false,
-                'setup_token_configured' => false,
                 'registration_open' => true,
                 'username' => $username,
                 'error' => '注册过于频繁，请稍后再试',
@@ -103,7 +67,7 @@ final class AuthController extends BaseController
         $result = $this->auth->register($username, $password, $passwordConfirm);
         if ($result['ok']) {
             $response = $this->withSession($response, $result);
-            $response = \App\Support\Flash::attach($response, 'success', '注册成功，欢迎加入', $this->config);
+            $response = Flash::attach($response, 'success', '注册成功，欢迎加入', $this->config);
             return $this->redirect($response, '/');
         }
         return $this->view->render(
@@ -111,8 +75,6 @@ final class AuthController extends BaseController
             $response->withStatus($result['status']),
             'auth/register.html.twig',
             [
-                'setup_mode' => false,
-                'setup_token_configured' => false,
                 'registration_open' => true,
                 'username' => $username,
                 'error' => $result['error'] ?? '注册失败',
@@ -144,7 +106,7 @@ final class AuthController extends BaseController
         if ($result['ok']) {
             $response = $this->withSession($response, $result);
             if (!empty($result['must_change'])) {
-                $response = \App\Support\Flash::attach($response, 'info', '请先修改初始密码', $this->config);
+                $response = Flash::attach($response, 'info', '请先修改初始密码', $this->config);
                 return $this->redirect($response, '/account/password');
             }
             return $this->redirect($response, $next);
@@ -167,7 +129,7 @@ final class AuthController extends BaseController
         $token = $request->getAttribute('session_token');
         $this->auth->logout(is_string($token) ? $token : null);
         $response = $this->clearSession($response);
-        $response = \App\Support\Flash::attach($response, 'info', '已退出登录', $this->config);
+        $response = Flash::attach($response, 'info', '已退出登录', $this->config);
         return $this->redirect($response, '/');
     }
 }

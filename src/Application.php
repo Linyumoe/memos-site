@@ -9,6 +9,7 @@ use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\MemoController;
+use App\Http\Controllers\OwnerRecoverController;
 use App\Http\Controllers\SearchController;
 use App\Http\Controllers\UserController;
 use App\Http\Middleware\AuthMiddleware;
@@ -23,7 +24,6 @@ use App\Repository\UserRepository;
 use App\Service\AuthService;
 use App\Support\Config;
 use App\Support\Database;
-use App\Support\Env;
 use App\Support\Migrator;
 use App\Support\RateLimiter;
 use App\Support\Settings;
@@ -42,13 +42,35 @@ use Twig\Loader\FilesystemLoader;
 final class Application
 {
     /**
+     * Installed = data/config.php is valid AND the database contains an owner.
+     * Anything else routes to the /install wizard.
+     *
+     * @return array{installed: bool, config: Config|null}
+     */
+    public static function detectInstallation(string $basePath): array
+    {
+        $config = Config::load($basePath);
+        if ($config === null) {
+            return ['installed' => false, 'config' => null];
+        }
+        if (!is_file($config->dbPath())) {
+            return ['installed' => false, 'config' => $config];
+        }
+        try {
+            $pdo = Database::connect($config->dbPath());
+            $owners = (int) $pdo->query("SELECT COUNT(*) FROM users WHERE role = 'owner'")->fetchColumn();
+            return ['installed' => $owners > 0, 'config' => $config];
+        } catch (Throwable) {
+            return ['installed' => false, 'config' => $config];
+        }
+    }
+
+    /**
      * @return array{0: \Slim\App, 1: Config}
      */
-    public static function boot(string $basePath): array
+    public static function boot(string $basePath, Config $config): array
     {
         date_default_timezone_set('UTC');
-        Env::load($basePath . '/.env');
-        $config = Config::fromBasePath($basePath);
 
         $pdo = Database::connect($config->dbPath());
         (new Migrator($pdo))->migrate();
@@ -102,6 +124,7 @@ final class Application
         $userController = new UserController($view, $config, $settings, $auth, $users, $memos);
         $searchController = new SearchController($view, $config, $settings, $auth, $memos);
         $adminController = new AdminController($view, $config, $settings, $auth);
+        $ownerRecover = new OwnerRecoverController($view, $config, $settings, $auth, $rateLimiter);
 
         $requireLogin = new RequireLoginMiddleware($responseFactory);
         $requireOwner = new RequireOwnerMiddleware($responseFactory);
@@ -130,6 +153,18 @@ final class Application
         $app->post('/memos/{id:[0-9]+}', [$memoController, 'update'])->add($requireLogin);
 
         $app->get('/admin', [$adminController, 'index'])->add($requireOwner);
+
+        $app->get('/owner/recover', [$ownerRecover, 'form']);
+        $app->post('/owner/recover', [$ownerRecover, 'submit']);
+
+        // Once installed, /install and its POST are permanently gone (404).
+        $installGone = static function (ServerRequestInterface $request, ResponseInterface $response) use ($view): ResponseInterface {
+            $response = $response->withStatus(404);
+            $response->getBody()->write(ErrorPage::render($view->twig(), 404));
+            return $response->withHeader('Content-Type', 'text/html; charset=utf-8');
+        };
+        $app->map(['GET', 'POST'], '/install', $installGone);
+        $app->map(['GET', 'POST'], '/install/', $installGone);
 
         return [$app, $config];
     }

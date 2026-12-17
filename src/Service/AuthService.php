@@ -40,9 +40,9 @@ final class AuthService
         return $this->settings->registrationOpen();
     }
 
-    public function setupTokenConfigured(): bool
+    public function recoveryEnabled(): bool
     {
-        return strlen($this->config->setupToken()) >= 24;
+        return strlen($this->config->recoveryToken()) >= 24;
     }
 
     /**
@@ -157,63 +157,41 @@ final class AuthService
     }
 
     /**
-     * @return array{ok: bool, status: int, error?: string, token?: string, expires_at?: string, user_id?: int}
+     * Owner password recovery via data/config.php recovery_token.
+     * Disabled and wrong-token states share one unified error message.
+     *
+     * @return array{ok: bool, error?: string}
      */
-    public function setup(string $username, string $password, string $passwordConfirm, string $setupToken): array
+    public function recoverOwner(string $token, string $newPassword, string $newPasswordConfirm): array
     {
-        if ($this->users->count() > 0) {
-            return ['ok' => false, 'status' => 404, 'error' => '站点已完成初始化'];
+        if (!$this->recoveryEnabled() || $token === '' || !hash_equals($this->config->recoveryToken(), $token)) {
+            return ['ok' => false, 'error' => '恢复口令不正确或未启用密码恢复'];
         }
-        if (!$this->setupTokenConfigured()) {
-            return ['ok' => false, 'status' => 422, 'error' => '服务器未配置有效的 SETUP_TOKEN（至少 24 位），无法初始化站点'];
+        $owner = $this->users->findOwner();
+        if ($owner === null) {
+            return ['ok' => false, 'error' => '未找到站长账号'];
         }
-        if ($setupToken === '' || !hash_equals($this->config->setupToken(), $setupToken)) {
-            return ['ok' => false, 'status' => 422, 'error' => '初始化口令不正确'];
-        }
-
-        $username = trim($username);
-        $usernameError = Validator::username($username);
-        if ($usernameError !== null) {
-            return ['ok' => false, 'status' => 422, 'error' => $usernameError];
-        }
-        $passwordError = Password::validate($password);
+        $passwordError = Password::validate($newPassword);
         if ($passwordError !== null) {
-            return ['ok' => false, 'status' => 422, 'error' => $passwordError];
+            return ['ok' => false, 'error' => $passwordError];
         }
-        if (!hash_equals($password, $passwordConfirm)) {
-            return ['ok' => false, 'status' => 422, 'error' => '两次输入的密码不一致'];
+        if (!hash_equals($newPassword, $newPasswordConfirm)) {
+            return ['ok' => false, 'error' => '两次输入的新密码不一致'];
         }
 
-        $hash = Password::hash($password);
         $now = Clock::now();
-        $this->pdo->exec('BEGIN IMMEDIATE');
+        $this->pdo->beginTransaction();
         try {
-            if ($this->users->count() > 0) {
-                $this->pdo->exec('ROLLBACK');
-                return ['ok' => false, 'status' => 409, 'error' => '站点已完成初始化'];
-            }
-            $userId = $this->users->create($username, $username, $hash, 'owner', $now);
-            $this->pdo->exec('COMMIT');
+            $this->users->updatePassword((int) $owner['id'], Password::hash($newPassword), $now, false);
+            $this->sessions->revokeAllForUser((int) $owner['id'], $now);
+            $this->pdo->commit();
         } catch (Throwable $e) {
-            try {
-                $this->pdo->exec('ROLLBACK');
-            } catch (Throwable) {
-                // ignore
-            }
-            if ($this->isUniqueViolation($e)) {
-                return ['ok' => false, 'status' => 422, 'error' => '该用户名已被使用'];
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
             }
             throw $e;
         }
-
-        $session = $this->createSession($userId, true);
-        return [
-            'ok' => true,
-            'status' => 200,
-            'user_id' => $userId,
-            'token' => $session['token'],
-            'expires_at' => $session['expires_at'],
-        ];
+        return ['ok' => true];
     }
 
     /**
@@ -222,7 +200,7 @@ final class AuthService
     public function register(string $username, string $password, string $passwordConfirm): array
     {
         if ($this->users->count() === 0) {
-            return ['ok' => false, 'status' => 409, 'error' => '站点尚未初始化'];
+            return ['ok' => false, 'status' => 409, 'error' => '站点尚未安装'];
         }
         if (!$this->settings->registrationOpen()) {
             return ['ok' => false, 'status' => 403, 'error' => '当前暂停注册'];

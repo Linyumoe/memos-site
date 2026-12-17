@@ -1,0 +1,33 @@
+{% extends 'layout.html.twig' %}
+{% block title %}站长密码恢复 · {{ settings.site_title }}{% endblock %}
+{% block content %}
+<div class="form-page">
+  <div class="form-card form-card-narrow">
+    <h1 class="page-title">站长密码恢复</h1>
+    {% if not enabled %}
+      <div class="alert alert-info" role="status">站长密码恢复未启用。如需使用，请在服务器的 <code>data/config.php</code> 中把 <code>recovery_token</code> 设置为一串至少 24 位的随机口令，然后刷新本页；用完后请把它清空。</div>
+    {% else %}
+      <p class="page-subtitle">输入 <code>data/config.php</code> 中配置的 <code>recovery_token</code> 来重置站长密码；重置成功后，站长的全部登录会话都会失效。</p>
+      {% if error %}<div class="alert alert-error" role="alert">{{ error }}</div>{% endif %}
+      <form method="post" action="/owner/recover" class="stack-form">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <div class="field">
+          <label class="field-label" for="recovery_token">恢复口令</label>
+          <input class="input" id="recovery_token" name="recovery_token" type="password" required autocomplete="off">
+        </div>
+        <div class="field">
+          <label class="field-label" for="new_password">新密码</label>
+          <input class="input" id="new_password" name="new_password" type="password" required minlength="8" maxlength="72" autocomplete="new-password">
+          <p class="field-hint">8–72 个字符，建议 10 位以上。</p>
+        </div>
+        <div class="field">
+          <label class="field-label" for="new_password_confirm">确认新密码</label>
+          <input class="input" id="new_password_confirm" name="new_password_confirm" type="password" required minlength="8" maxlength="72" autocomplete="new-password">
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">重置站长密码</button>
+      </form>
+    {% endif %}
+    <p class="form-footnote"><a href="/login">返回登录</a></p>
+  </div>
+</div>
+{% endblock %}

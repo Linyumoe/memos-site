@@ -39,6 +39,15 @@ final class UserRepository
         return is_array($row) ? $row : null;
     }
 
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function findOwner(): ?array
+    {
+        $row = $this->pdo->query("SELECT * FROM users WHERE role = 'owner' ORDER BY id ASC LIMIT 1")->fetch();
+        return is_array($row) ? $row : null;
+    }
+
     public function create(
         string $username,
         string $displayName,

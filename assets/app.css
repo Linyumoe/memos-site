@@ -302,3 +302,20 @@ a:hover { text-decoration: underline; }
 @media (min-width: 1024px) {
   .page { padding-top: 28px; }
 }
+
+/* Install wizard */
+.install-card { max-width: 720px; }
+.install-section { margin: 20px 0 24px; }
+.section-title { font-size: 17px; font-weight: 700; margin: 0 0 12px; }
+.env-checks { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.env-check { display: grid; grid-template-columns: auto auto 1fr; align-items: start; gap: 10px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface-container); border: 1px solid var(--outline-variant); font-size: 14px; }
+.env-check-badge { font-weight: 700; white-space: nowrap; }
+.env-check-ok .env-check-badge { color: #2E7D32; }
+.env-check-warn .env-check-badge { color: #8A5A00; }
+.env-check-error .env-check-badge { color: var(--error); }
+.env-check-label { font-weight: 600; }
+.env-check-detail { color: var(--on-surface-variant); overflow-wrap: anywhere; }
+.install-note { margin-top: 20px; }
+.code-block { margin: 10px 0 0; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface-container-highest); color: var(--on-surface); font-family: var(--mono); font-size: 12.5px; line-height: 1.6; overflow-x: auto; white-space: pre; }
+.install-page { padding-top: 32px; padding-bottom: 48px; }
+.page-subtitle { margin: 0 0 16px; color: var(--on-surface-variant); }

@@ -1,14 +1,24 @@
-# Defense in depth: the web server document root MUST be public/.
-# If the host points the domain at the project root by mistake, refuse access to
-# runtime data, secrets, source code, dependencies and tooling.
+# Site root front controller (no public/ directory needed).
+# The deployment zip is extracted straight into the site root (e.g. public_html).
 Options -Indexes
+DirectoryIndex index.php
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteRule ^(\.env|\.git|data|src|templates|vendor|tests|bin|composer\.(json|lock)|README\.md|SPEC\.md|\.github)(/|$) - [F,L]
+
+    # Never serve runtime data, configuration, source, templates, dependencies,
+    # tests or VCS metadata directly from the web.
+    RewriteRule ^(?:data|src|templates|vendor|tests|\.git|\.github)(?:/|$) - [F,L]
+    RewriteRule ^(?:composer\.(?:json|lock)|README\.md|SPEC\.md|\.env(?:\..*)?|\.gitignore|\.htaccess)$ - [F,L]
+    RewriteRule (^|/)\.(?!well-known(?:/|$)) - [F,L]
+
+    # Existing static files under /assets/ are served directly by the web server;
+    # every other request goes to the front controller.
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^ index.php [QSA,L]
 </IfModule>
 
-<FilesMatch "(^\.env|^composer\.(json|lock)$|^SPEC\.md$)">
+<FilesMatch "^(?:\.|composer\.(?:json|lock)$|README\.md$|SPEC\.md$|\.env)">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

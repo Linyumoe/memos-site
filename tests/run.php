@@ -4,16 +4,15 @@ declare(strict_types=1);
 
 require __DIR__ . '/HttpClient.php';
 
-$basePath = dirname(__DIR__);
-$baseUrl = rtrim((string) (getenv('TEST_BASE_URL') ?: getenv('APP_URL') ?: 'http://127.0.0.1:8080'), '/');
-$appUrl = rtrim((string) (getenv('APP_URL') ?: $baseUrl), '/');
-$setupToken = (string) getenv('SETUP_TOKEN');
-if ($setupToken === '') {
-    fwrite(STDERR, "SETUP_TOKEN environment variable is required.\n");
-    exit(2);
-}
+use App\Support\EnvironmentCheck;
 
-// Warm up the server: the first request creates the data directory and runs migrations.
+$basePath = dirname(__DIR__);
+$baseUrl = rtrim((string) (getenv('TEST_BASE_URL') ?: 'http://127.0.0.1:8080'), '/');
+$appUrl = $baseUrl;
+require $basePath . '/vendor/autoload.php';
+
+// Warm up the server. Before installation every page redirects to /install and
+// nothing is written to data/, so the test can verify a fresh deployment.
 $warm = false;
 for ($attempt = 0; $attempt < 40; $attempt++) {
     $ctx = stream_context_create(['http' => ['timeout' => 2, 'ignore_errors' => true]]);
@@ -27,27 +26,8 @@ if ($warm === false) {
     fwrite(STDERR, "Server not reachable at {$baseUrl}\n");
     exit(2);
 }
-
-$dbPath = (string) getenv('DB_PATH');
-if ($dbPath === '') {
-    $dbPath = $basePath . '/data/app.sqlite';
-}
-if (!str_starts_with($dbPath, '/') && !preg_match('#^[A-Za-z]:[\\\\/]#', $dbPath)) {
-    $dbPath = $basePath . '/' . ltrim($dbPath, '/');
-}
-if (!is_file($dbPath)) {
-    fwrite(STDERR, "Database not found at {$dbPath}. Is the server running? Did the first request run migrations?\n");
-    exit(2);
-}
-$pdo = new PDO('sqlite:' . $dbPath, null, null, [
-    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-]);
-$pdo->exec('PRAGMA busy_timeout = 5000');
-
-$existingUsers = (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
-if ($existingUsers !== 0) {
-    fwrite(STDERR, "Acceptance tests require a fresh database (found {$existingUsers} users).\n");
+if (is_file($basePath . '/data/config.php') || is_file($basePath . '/data/app.sqlite')) {
+    fwrite(STDERR, "Acceptance tests require an uninstalled site (remove the data/ directory first).\n");
     exit(2);
 }
 
@@ -158,81 +138,173 @@ function createMemo(TestHttpClient $client, string $content, string $visibility 
 }
 
 // ---------------------------------------------------------------------------
-echo "\n== A. 首次初始化与安全响应头 ==\n";
-$guest = new TestHttpClient($baseUrl);
-$home = $guest->get('/');
-checkStatus('访客访问首页 200', $home, 200);
-checkContains('首页显示站点名', $home, '碎片笔记');
-checkContains('首页默认 robots noindex', $home, '<meta name="robots" content="noindex, nofollow">');
-$csp = (string) $home->header('content-security-policy');
+echo "\n== A. 网页安装向导、环境自检与数据目录保护 ==\n";
+$visitor = new TestHttpClient($baseUrl);
+
+// Uninstalled state: every page request redirects to /install; static assets still load.
+$homePre = $visitor->get('/');
+checkStatus('未安装时首页重定向到安装向导（302）', $homePre, 302);
+check('未安装时首页重定向目标为 /install', $homePre->location() === '/install', (string) $homePre->location());
+$loginPre = $visitor->get('/login');
+checkStatus('未安装时登录页重定向到安装向导', $loginPre, 302);
+check('未安装时登录页重定向目标为 /install', $loginPre->location() === '/install');
+$regPre = $visitor->get('/register');
+checkStatus('未安装时注册页重定向到安装向导', $regPre, 302);
+$unknownPre = $visitor->get('/some/unknown-page');
+checkStatus('未安装时未知路径也重定向到安装向导', $unknownPre, 302);
+$postPre = $visitor->post('/login', ['username' => 'x', 'password' => 'y']);
+checkStatus('未安装时 POST 也重定向到安装向导', $postPre, 302);
+$asset = $visitor->get('/assets/app.css');
+checkStatus('静态资源 /assets/app.css 正常加载（200）', $asset, 200);
+check('静态 CSS 内容类型正确', str_contains((string) $asset->header('content-type'), 'text/css'), (string) $asset->header('content-type'));
+
+// Environment self-check (simulated environments, independent from the test host).
+$envOk = EnvironmentCheck::evaluate($basePath, ['php_version_id' => 80200, 'php_version' => '8.2.0', 'extensions' => ['pdo_sqlite', 'mbstring', 'fileinfo', 'openssl', 'gd'], 'gd_webp' => true, 'imagick' => false, 'data_writable' => true, 'server_software' => 'Apache/2.4']);
+check('环境自检：依赖齐全时通过', $envOk['ok'] === true && $envOk['blocking'] === []);
+check('环境自检：Apache 识别为读取 .htaccess', $envOk['server']['htaccess'] === true);
+$envPhp = EnvironmentCheck::evaluate($basePath, ['php_version_id' => 80100, 'php_version' => '8.1.0', 'extensions' => ['pdo_sqlite', 'mbstring', 'fileinfo', 'openssl'], 'gd_webp' => true, 'data_writable' => true, 'server_software' => 'Apache']);
+check('环境自检：PHP < 8.2 阻止安装', $envPhp['ok'] === false && count($envPhp['blocking']) >= 1);
+$envExt = EnvironmentCheck::evaluate($basePath, ['php_version_id' => 80300, 'php_version' => '8.3.0', 'extensions' => ['mbstring', 'fileinfo', 'openssl'], 'gd_webp' => true, 'data_writable' => true, 'server_software' => 'Apache']);
+check('环境自检：缺少必需扩展阻止安装', $envExt['ok'] === false && str_contains(implode(' ', $envExt['blocking']), 'pdo_sqlite'));
+$envWrite = EnvironmentCheck::evaluate($basePath, ['php_version_id' => 80300, 'php_version' => '8.3.0', 'extensions' => ['pdo_sqlite', 'mbstring', 'fileinfo', 'openssl'], 'gd_webp' => true, 'data_writable' => false, 'server_software' => 'Apache']);
+check('环境自检：data/ 不可写阻止安装', $envWrite['ok'] === false && str_contains(implode(' ', $envWrite['blocking']), 'data/ 目录不可写'));
+$envNoGd = EnvironmentCheck::evaluate($basePath, ['php_version_id' => 80300, 'php_version' => '8.3.0', 'extensions' => ['pdo_sqlite', 'mbstring', 'fileinfo', 'openssl'], 'gd_webp' => false, 'imagick' => false, 'data_writable' => true, 'server_software' => 'Apache']);
+check('环境自检：缺少 GD/Imagick 仅提示不阻止', $envNoGd['ok'] === true && $envNoGd['warnings'] !== []);
+$envNginx = EnvironmentCheck::evaluate($basePath, ['php_version_id' => 80300, 'php_version' => '8.3.0', 'extensions' => ['pdo_sqlite', 'mbstring', 'fileinfo', 'openssl'], 'gd_webp' => true, 'data_writable' => true, 'server_software' => 'nginx/1.24']);
+check('环境自检：Nginx 给出不读 .htaccess 的警告与规则片段', $envNginx['server']['htaccess'] === false && str_contains(implode(' ', $envNginx['warnings']), 'Nginx 拒绝规则') && str_contains($envNginx['server']['nginx_snippet'], 'location ~ ^/(?:data|src'));
+
+// Wizard page + CSRF cookie.
+$installClient = new TestHttpClient($baseUrl);
+$installPage = $installClient->get('/install');
+checkStatus('安装向导页面可访问（200）', $installPage, 200);
+checkContains('安装页标题', $installPage, '站点安装向导');
+foreach (['site_url', 'username', 'display_name', 'password', 'password_confirm', '_csrf'] as $fieldName) {
+    checkContains('安装页包含字段 ' . $fieldName, $installPage, 'name="' . $fieldName . '"');
+}
+checkContains('站点地址按当前访问地址预填', $installPage, 'value="' . $appUrl . '"');
+checkContains('安装页展示环境自检', $installPage, '环境自检');
+checkContains('安装页提示抢注风险与 data/ 重装方法', $installPage, '谁先完成安装，谁就是站长');
+checkContains('安装页说明删除 data/ 可重新安装', $installPage, '删除整个');
+check('安装页不包含明文 .env 配置要求', !str_contains($installPage->body, 'SETUP_TOKEN'));
+$installCsrf = csrfFrom($installPage);
+check('安装 CSRF Cookie 为 HttpOnly + SameSite=Lax', (bool) preg_grep('/install_csrf=.*HttpOnly.*SameSite=Lax/', $installPage->headers('set-cookie')));
+$installCsp = (string) $installPage->header('content-security-policy');
+check('安装页带 CSP 且 script-src 无 unsafe-inline', str_contains($installCsp, "script-src 'self'") && !str_contains($installCsp, "script-src 'self' 'unsafe-inline'") && str_contains($installCsp, "frame-ancestors 'none'"), $installCsp);
+check('安装页带 nosniff / X-Frame-Options', $installPage->header('x-content-type-options') === 'nosniff' && $installPage->header('x-frame-options') === 'DENY');
+
+// CSRF and validation failures must not write anything.
+$validPost = [
+    '_csrf' => $installCsrf,
+    'site_url' => $appUrl,
+    'username' => 'owner',
+    'display_name' => '站长',
+    'password' => 'OwnerPass123!',
+    'password_confirm' => 'OwnerPass123!',
+];
+$r = $installClient->post('/install', ['site_url' => $appUrl, 'username' => 'owner', 'password' => 'OwnerPass123!', 'password_confirm' => 'OwnerPass123!']);
+checkStatus('安装提交缺少 CSRF 被拒绝（403）', $r, 403);
+check('缺少 CSRF 时未写入 config.php', !is_file($basePath . '/data/config.php'));
+check('缺少 CSRF 时未创建数据库', !is_file($basePath . '/data/app.sqlite'));
+
+$r = $installClient->post('/install', array_merge($validPost, ['site_url' => 'ftp://evil.example']));
+checkStatus('非法站点地址被拒绝（422）', $r, 422);
+checkContains('非法站点地址提示', $r, 'http:// 或 https://');
+$r = $installClient->post('/install', array_merge($validPost, ['site_url' => $appUrl . '/subpath']));
+checkStatus('带路径的站点地址被拒绝（422）', $r, 422);
+$r = $installClient->post('/install', array_merge($validPost, ['username' => 'a']));
+checkStatus('非法站长用户名被拒绝（422）', $r, 422);
+$r = $installClient->post('/install', array_merge($validPost, ['password' => 'short', 'password_confirm' => 'short']));
+checkStatus('安装时弱密码被拒绝（422）', $r, 422);
+$r = $installClient->post('/install', array_merge($validPost, ['password_confirm' => 'OtherPass123!']));
+checkStatus('两次密码不一致被拒绝（422）', $r, 422);
+check('校验失败后未写入 config.php', !is_file($basePath . '/data/config.php'));
+check('校验失败后未创建数据库', !is_file($basePath . '/data/app.sqlite'));
+check('校验失败后未创建任何用户', !is_dir($basePath . '/data') || !is_file($basePath . '/data/app.sqlite'));
+
+// Successful install.
+$r = $installClient->post('/install', $validPost);
+checkStatus('填写正确信息后安装成功并跳转（302）', $r, 302);
+check('安装成功后跳转首页', $r->location() === '/');
+$installCookie = (string) $r->header('set-cookie');
+check('安装成功下发会话 Cookie（HttpOnly/SameSite=Lax）', str_contains($installCookie, 'memos_session=') && stripos($installCookie, 'HttpOnly') !== false && stripos($installCookie, 'SameSite=Lax') !== false, $installCookie);
+$configFile = $basePath . '/data/config.php';
+check('安装完成后生成 data/config.php', is_file($configFile));
+check('安装完成后写入 data/.htaccess', is_file($basePath . '/data/.htaccess'));
+$configRaw = (string) @file_get_contents($configFile);
+check('config.php 写入的 app_url 与提交一致', str_contains($configRaw, $appUrl), $configRaw);
+check('config.php 自动生成 64 位十六进制 session_secret', (bool) preg_match("/'session_secret'\s*=>\s*'([0-9a-f]{64})'/", $configRaw, $secretMatch));
+check('config.php 默认 recovery_token 为空（禁用恢复页）', (bool) preg_match("/'recovery_token'\s*=>\s*''/", $configRaw));
+check('config.php 默认 trusted_proxy 为空', (bool) preg_match("/'trusted_proxy'\s*=>\s*''/", $configRaw));
+check('config.php 不包含明文密码', !str_contains($configRaw, 'OwnerPass123!'));
+$configValues = require $configFile;
+check('config.php 可直接被 PHP 读取为数组', is_array($configValues) && ($configValues['app_url'] ?? '') === $appUrl);
+
+$dbPath = $basePath . '/data/app.sqlite';
+check('安装完成后自动创建 SQLite 数据库', is_file($dbPath));
+$pdo = new PDO('sqlite:' . $dbPath, null, null, [
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+]);
+$pdo->exec('PRAGMA busy_timeout = 5000');
+$ownerRow = dbRow($pdo, 'SELECT * FROM users WHERE username = ?', ['owner']);
+check('安装向导创建站长账号（role=owner）', is_array($ownerRow) && $ownerRow['role'] === 'owner');
+check('安装向导写入站长显示名', is_array($ownerRow) && $ownerRow['display_name'] === '站长');
+check('站长密码以哈希存储（非明文、非简单 md5）', is_array($ownerRow) && $ownerRow['password_hash'] !== 'OwnerPass123!' && preg_match('/^\$(argon2id|2y)\$/', (string) $ownerRow['password_hash']) === 1, (string) ($ownerRow['password_hash'] ?? ''));
+check('数据库仅存在一名 owner', (int) $pdo->query("SELECT COUNT(*) FROM users WHERE role = 'owner'")->fetchColumn() === 1);
+check('安装表单不含 role 字段（不能指定角色）', !str_contains($installPage->body, 'name="role"'));
+check('安装后数据表全部初始化', (int) $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('users', 'sessions', 'memos', 'settings', 'rate_limits', 'admin_logs')")->fetchColumn() === 6);
+
+// Auto-login + site usable.
+$owner = $installClient;
+$ownerHome = $owner->get('/');
+checkStatus('安装后自动登录并可访问首页（200）', $ownerHome, 200);
+checkContains('首页显示站点名', $ownerHome, '碎片笔记');
+checkContains('安装后首页显示站长标识', $ownerHome, '站长');
+checkContains('安装成功 Flash 提示', $ownerHome, '站点安装完成');
+checkNotContains('安装 Flash 只展示一次', $owner->get('/'), '站点安装完成');
+checkContains('站长可见后台入口', $ownerHome, 'href="/admin"');
+checkContains('登录后可见写笔记入口', $ownerHome, '写笔记');
+checkContains('登录后可见退出按钮', $ownerHome, '>退出</button>');
+checkContains('首页默认 robots noindex', $ownerHome, '<meta name="robots" content="noindex, nofollow">');
+$ownerReg = $owner->get('/register');
+checkStatus('安装后注册页为普通注册（200）', $ownerReg, 200);
+
+// Security headers on app responses.
+$csp = (string) $ownerHome->header('content-security-policy');
 check('CSP 默认 default-src self', str_contains($csp, "default-src 'self'"), $csp);
 check('CSP script-src self 无 unsafe-inline', str_contains($csp, "script-src 'self'") && !str_contains($csp, "script-src 'self' 'unsafe-inline'"), $csp);
 check('CSP style-src 允许 inline', str_contains($csp, "style-src 'self' 'unsafe-inline'"), $csp);
 check('CSP frame-ancestors none', str_contains($csp, "frame-ancestors 'none'"), $csp);
 check('CSP base-uri/form-action self', str_contains($csp, "base-uri 'self'") && str_contains($csp, "form-action 'self'"), $csp);
-check('X-Content-Type-Options: nosniff', $home->header('x-content-type-options') === 'nosniff');
-check('Referrer-Policy 正确', $home->header('referrer-policy') === 'strict-origin-when-cross-origin');
-check('Cross-Origin-Resource-Policy: same-origin', $home->header('cross-origin-resource-policy') === 'same-origin');
-check('X-Frame-Options: DENY', $home->header('x-frame-options') === 'DENY');
-check('CSRF Cookie 为 HttpOnly + SameSite=Lax', (bool) preg_grep('/csrf_token=.*HttpOnly.*SameSite=Lax/', $home->headers('set-cookie')));
+check('X-Content-Type-Options: nosniff', $ownerHome->header('x-content-type-options') === 'nosniff');
+check('Referrer-Policy 正确', $ownerHome->header('referrer-policy') === 'strict-origin-when-cross-origin');
+check('Cross-Origin-Resource-Policy: same-origin', $ownerHome->header('cross-origin-resource-policy') === 'same-origin');
+check('X-Frame-Options: DENY', $ownerHome->header('x-frame-options') === 'DENY');
+check('CSRF Cookie 为 HttpOnly + SameSite=Lax', (bool) preg_grep('/csrf_token=.*HttpOnly.*SameSite=Lax/', $ownerHome->headers('set-cookie')));
 
-$notFoundPage = $guest->get('/no-such-page');
+$notFoundPage = $visitor->get('/no-such-page');
 checkStatus('未知路径返回 404', $notFoundPage, 404);
 check('错误响应同样带有 CSP', str_contains((string) $notFoundPage->header('content-security-policy'), "default-src 'self'"));
 check('错误响应同样带有 nosniff', $notFoundPage->header('x-content-type-options') === 'nosniff');
 checkNotContains('错误页不泄露文件路径或堆栈', $notFoundPage, 'vendor/');
 checkNotContains('错误页不暴露 PHP 堆栈', $notFoundPage, 'Stack trace');
 
-$reg = $guest->get('/register');
-checkStatus('空库访问注册页 200', $reg, 200);
-checkContains('空库注册页切换为站点初始化', $reg, '站点初始化');
-checkContains('初始化页包含 setup_token 字段', $reg, 'name="setup_token"');
-checkNotContains('初始化页不显示普通注册提示', $reg, '本站无邮箱验证');
-$guestCsrf = csrfFrom($reg);
+// Install channel closes permanently after installation.
+$r = $visitor->get('/install');
+checkStatus('安装完成后 GET /install 返回 404', $r, 404);
+$r = $visitor->post('/install', ['username' => 'attacker', 'password' => 'Attacker123!', 'password_confirm' => 'Attacker123!']);
+checkStatus('安装完成后 POST /install 一律返回 404（无需 CSRF）', $r, 404);
+check('安装完成后 POST /install 未创建新账号', (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn() === 1);
 
-$before = (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
-$r = $guest->post('/register', ['_csrf' => $guestCsrf, 'username' => 'owner', 'password' => 'OwnerPass123!', 'password_confirm' => 'OwnerPass123!']);
-checkStatus('空库无口令无法初始化（422）', $r, 422);
-checkContains('无口令提示', $r, '初始化口令不正确');
-$r = $guest->post('/register', ['_csrf' => $guestCsrf, 'username' => 'owner', 'password' => 'OwnerPass123!', 'password_confirm' => 'OwnerPass123!', 'setup_token' => 'wrong-token-000000000000000000000000']);
-checkStatus('错误 SETUP_TOKEN 无法初始化（422）', $r, 422);
-$r = $guest->post('/register', ['_csrf' => $guestCsrf, 'username' => 'owner', 'password' => 'short', 'password_confirm' => 'short', 'setup_token' => $setupToken]);
-checkStatus('初始化时弱密码被拒绝', $r, 422);
-$after = (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
-check('失败的初始化未创建任何用户', $before === 0 && $after === 0);
+// Sensitive paths must not be downloadable (403/404; no content leak).
+foreach (['/data/app.sqlite', '/data/config.php', '/data/.htaccess', '/src/Support/Config.php', '/templates/layout.html.twig', '/vendor/autoload.php', '/composer.json', '/README.md', '/SPEC.md', '/.htaccess'] as $sensitivePath) {
+    $resp = $visitor->get($sensitivePath);
+    check('直接访问 ' . $sensitivePath . ' 被拒绝（403/404）', in_array($resp->status, [403, 404], true), 'status=' . $resp->status);
+    check('直接访问 ' . $sensitivePath . ' 不返回源码或数据', !str_contains($resp->body, 'SQLite format 3') && !str_contains($resp->body, 'session_secret') && !str_contains($resp->body, 'DB::connect'), 'status=' . $resp->status);
+}
+$dataDirResponse = $visitor->get('/data/');
+check('直接访问 /data/ 目录被拒绝（403/404）', in_array($dataDirResponse->status, [403, 404], true), 'status=' . $dataDirResponse->status);
 
-$csrfOld = $guestCsrf;
-$r = $guest->post('/register', [
-    '_csrf' => $guestCsrf,
-    'username' => 'owner',
-    'password' => 'OwnerPass123!',
-    'password_confirm' => 'OwnerPass123!',
-    'setup_token' => $setupToken,
-]);
-checkStatus('正确 SETUP_TOKEN 初始化成功并跳转', $r, 302);
-check('初始化成功跳转首页', $r->location() === '/');
-$ownerCookie = $r->header('set-cookie');
-check('初始化后下发会话 Cookie HttpOnly/SameSite=Lax', is_string($ownerCookie) && str_contains($ownerCookie, 'memos_session=') && stripos($ownerCookie, 'HttpOnly') !== false && stripos($ownerCookie, 'SameSite=Lax') !== false);
-$ownerRow = dbRow($pdo, 'SELECT * FROM users WHERE username = ?', ['owner']);
-check('首个账号为 owner', is_array($ownerRow) && $ownerRow['role'] === 'owner');
-check('角色不可通过注册参数伪造', !isset($_POST['role']));
-check('密码以哈希存储（非明文、非简单 md5）', is_array($ownerRow) && $ownerRow['password_hash'] !== 'OwnerPass123!' && preg_match('/^\$(argon2id|2y)\$/', (string) $ownerRow['password_hash']) === 1, (string) ($ownerRow['password_hash'] ?? ''));
-
-$visitor = new TestHttpClient($baseUrl);
-$owner = $guest; // same client, now logged in
-$dash = $owner->get('/');
-checkStatus('站长访问首页', $dash, 200);
-checkContains('首页显示站长标识', $dash, '站长');
-checkContains('管理员可见后台入口', $dash, 'href="/admin"');
-checkContains('登录后可见写笔记入口', $dash, '写笔记');
-checkContains('登录后可见退出按钮', $dash, '>退出</button>');
-
-$anon = new TestHttpClient($baseUrl);
-$reg2 = $anon->get('/register');
-checkStatus('初始化后普通访客注册页 200', $reg2, 200);
-checkContains('初始化后注册页为普通注册', $reg2, '本站无邮箱验证，忘记密码请联系站长重置');
-checkNotContains('初始化完成后初始化通道关闭', $reg2, 'name="setup_token"');
-check('注册参数中不存在 role 字段', !str_contains($reg2->body, 'name="role"'));
 check('所有用户角色仅限 owner/user', (int) $pdo->query("SELECT COUNT(*) FROM users WHERE role NOT IN ('owner', 'user')")->fetchColumn() === 0);
 
 // ---------------------------------------------------------------------------
@@ -664,6 +736,60 @@ checkContains('第二页仍显示公开笔记', $page2, '更新后的公开笔�
 checkContains('第二页显示第 2 页标记', $page2, '第 2 /');
 
 // ---------------------------------------------------------------------------
+echo "\n== M. 站长密码恢复（recovery_token、限流与会话吊销） ==\n";
+$recoverDefault = $visitor->get('/owner/recover');
+checkStatus('默认未配置 recovery_token 时恢复页可访问（200）', $recoverDefault, 200);
+checkContains('默认恢复页提示未启用', $recoverDefault, '站长密码恢复未启用');
+checkNotContains('未启用时恢复页不显示恢复表单', $recoverDefault, 'name="recovery_token"');
+
+$recoveryToken = 'recover-' . bin2hex(random_bytes(12));
+$configValues['recovery_token'] = $recoveryToken;
+$written = @file_put_contents($configFile, "<?php\n\n// Generated by the /install wizard. Do not commit this file.\nreturn " . var_export($configValues, true) . ";\n", LOCK_EX);
+check('测试中写入 recovery_token 成功', $written !== false);
+$recoverPage = $visitor->get('/owner/recover');
+checkStatus('配置 recovery_token 后恢复页可用（200）', $recoverPage, 200);
+checkContains('恢复页显示恢复口令输入框', $recoverPage, 'name="recovery_token"');
+checkContains('恢复页显示新密码输入框', $recoverPage, 'name="new_password"');
+checkContains('恢复页提示重置后全部会话失效', $recoverPage, '全部登录会话都会失效');
+
+$recoverClient = new TestHttpClient($baseUrl);
+$rcPage = $recoverClient->get('/owner/recover');
+$rcCsrf = csrfFrom($rcPage);
+$ownerOldToken = sessionTokenFromJar($owner->jar);
+check('恢复前站长存在活跃会话', is_string($ownerOldToken));
+$r = $recoverClient->post('/owner/recover', ['_csrf' => $rcCsrf, 'recovery_token' => 'wrong-token-000000000000000000000000', 'new_password' => 'OwnerReset123!', 'new_password_confirm' => 'OwnerReset123!']);
+checkStatus('错误恢复口令被拒绝（422）', $r, 422);
+checkContains('恢复口令错误提示统一措辞', $r, '恢复口令不正确或未启用密码恢复');
+$r = $recoverClient->post('/owner/recover', ['_csrf' => $rcCsrf, 'recovery_token' => $recoveryToken, 'new_password' => 'short', 'new_password_confirm' => 'short']);
+checkStatus('恢复时弱密码被拒绝（422）', $r, 422);
+$r = $recoverClient->post('/owner/recover', ['_csrf' => $rcCsrf, 'recovery_token' => $recoveryToken, 'new_password' => 'OwnerReset123!', 'new_password_confirm' => 'OwnerReset123!']);
+checkStatus('正确恢复口令重置站长密码成功（302）', $r, 302);
+check('恢复成功跳转登录页', $r->location() === '/login');
+$oldOwnerCheck = $owner->get('/account');
+checkStatus('恢复成功后站长旧会话立即失效', $oldOwnerCheck, 302);
+check('旧会话被重定向到登录页', str_starts_with((string) $oldOwnerCheck->location(), '/login'));
+check('恢复后旧会话记录已吊销', dbRow($pdo, 'SELECT revoked_at FROM sessions WHERE token_hash = ?', [hash('sha256', $ownerOldToken)])['revoked_at'] !== null);
+
+$loginOldOwner = new TestHttpClient($baseUrl);
+$lp = $loginOldOwner->get('/login');
+$r = $loginOldOwner->post('/login', ['_csrf' => csrfFrom($lp), 'username' => 'owner', 'password' => 'OwnerPass123!']);
+checkStatus('恢复后旧站长密码无法登录（401）', $r, 401);
+$ownerRelogin = new TestHttpClient($baseUrl);
+$lp = $ownerRelogin->get('/login');
+$r = $ownerRelogin->post('/login', ['_csrf' => csrfFrom($lp), 'username' => 'owner', 'password' => 'OwnerReset123!']);
+checkStatus('恢复后新站长密码可以登录（302）', $r, 302);
+check('重置后的站长仍为 owner', (string) dbRow($pdo, 'SELECT role FROM users WHERE username = ?', ['owner'])['role'] === 'owner');
+
+$r = $recoverClient->post('/owner/recover', ['_csrf' => $rcCsrf, 'recovery_token' => 'wrong-token-000000000000000000000000', 'new_password' => 'Whatever123!', 'new_password_confirm' => 'Whatever123!']);
+checkStatus('恢复接口第 4 次尝试仍处理（422）', $r, 422);
+$r = $recoverClient->post('/owner/recover', ['_csrf' => $rcCsrf, 'recovery_token' => 'wrong-token-000000000000000000000000', 'new_password' => 'Whatever123!', 'new_password_confirm' => 'Whatever123!']);
+checkStatus('恢复接口第 5 次尝试仍处理（422）', $r, 422);
+$r = $recoverClient->post('/owner/recover', ['_csrf' => $rcCsrf, 'recovery_token' => $recoveryToken, 'new_password' => 'OwnerReset456!', 'new_password_confirm' => 'OwnerReset456!']);
+checkStatus('恢复接口超过每小时 5 次被限流（429）', $r, 429);
+check('恢复限流响应带 Retry-After', $r->header('retry-after') !== null);
+checkContains('恢复限流提示', $r, '尝试过于频繁');
+
+// ---------------------------------------------------------------------------
 echo "\n== L. 登录失败锁定与伪造 IP 头 ==\n";
 $lock = new TestHttpClient($baseUrl);
 $lp = $lock->get('/login');
@@ -680,6 +806,44 @@ check('锁定响应包含 Retry-After', $r->header('retry-after') !== null);
 checkContains('锁定提示', $r, '登录失败次数过多');
 $r = $lock->post('/login', ['_csrf' => $lockCsrf, 'username' => 'alice', 'password' => 'AliceNewPass123!'], ['X-Forwarded-For: 203.0.113.77']);
 checkStatus('未配置 TRUSTED_PROXY 时伪造 X-Forwarded-For 无法绕过锁定', $r, 429);
+
+// ---------------------------------------------------------------------------
+echo "\n== N. 删除 data/ 后回到未安装状态 ==\n";
+// Release the test's own SQLite handle first (Windows locks open files).
+$pdo = null;
+gc_collect_cycles();
+$removeTree = static function (string $dir) use (&$removeTree): void {
+    if (!is_dir($dir)) {
+        return;
+    }
+    $entries = scandir($dir);
+    if ($entries === false) {
+        return;
+    }
+    foreach ($entries as $entry) {
+        if ($entry === '.' || $entry === '..') {
+            continue;
+        }
+        $path = $dir . '/' . $entry;
+        if (is_dir($path) && !is_link($path)) {
+            $removeTree($path);
+        } else {
+            @unlink($path);
+        }
+    }
+    @rmdir($dir);
+};
+$removeTree($basePath . '/data');
+check('删除整个 data/ 目录后磁盘上不再存在配置与数据库', !is_dir($basePath . '/data'));
+$resetClient = new TestHttpClient($baseUrl);
+$afterReset = $resetClient->get('/');
+checkStatus('删除 data/ 后访问首页重定向到安装向导（302）', $afterReset, 302);
+check('删除 data/ 后重定向目标为 /install', $afterReset->location() === '/install');
+$reinstallPage = $resetClient->get('/install');
+checkStatus('删除 data/ 后安装向导重新可用（200）', $reinstallPage, 200);
+checkContains('重装页面包含站点地址字段', $reinstallPage, 'name="site_url"');
+checkContains('重装页面包含站长用户名字段', $reinstallPage, 'name="username"');
+checkNotContains('重装后旧站长数据不残留', $reinstallPage, 'OwnerReset');
 
 // ---------------------------------------------------------------------------
 echo "\n==========================================\n";

@@ -28,12 +28,12 @@ jobs:
       - name: Install production dependencies
         run: composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
 
-      - name: Build deploy package (no .env, no data/)
+      - name: Build deploy package (no data/, no config)
         run: |
           set -euo pipefail
           rm -rf build
           mkdir -p build
-          cp -R public src templates vendor .env.example .htaccess composer.json composer.lock README.md SPEC.md build/
+          cp -R index.php .htaccess assets src templates vendor composer.json composer.lock README.md SPEC.md build/
           cd build
           zip -rq ../memos-site-deploy.zip .
           cd ..
@@ -53,5 +53,5 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
             || gh release create "$GITHUB_REF_NAME" --title "Release $GITHUB_REF_NAME" \
-                 --notes "Deploy package with vendor/. Does not contain .env or data/."
+                 --notes "部署包（含 vendor/，不含 data/ 与配置）：解压到站点根目录后访问 /install 完成安装。" 
           gh release upload "$GITHUB_REF_NAME" memos-site-deploy.zip --clobber

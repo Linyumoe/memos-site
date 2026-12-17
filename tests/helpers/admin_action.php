@@ -9,8 +9,11 @@ declare(strict_types=1);
 $basePath = dirname(__DIR__, 2);
 require $basePath . '/vendor/autoload.php';
 
-\App\Support\Env::load($basePath . '/.env');
-$config = \App\Support\Config::fromBasePath($basePath);
+$config = \App\Support\Config::load($basePath);
+if ($config === null) {
+    echo json_encode(['ok' => false, 'error' => 'site not installed'], JSON_UNESCAPED_UNICODE) . "\n";
+    exit(2);
+}
 $pdo = \App\Support\Database::connect($config->dbPath());
 (new \App\Support\Migrator($pdo))->migrate();
 $settings = new \App\Support\Settings($pdo);

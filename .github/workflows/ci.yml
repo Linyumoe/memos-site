@@ -11,14 +11,6 @@ jobs:
   test:
     name: PHP 8.3 lint + HTTP acceptance tests
     runs-on: ubuntu-latest
-    env:
-      APP_ENV: testing
-      APP_URL: http://127.0.0.1:8080
-      TEST_BASE_URL: http://127.0.0.1:8080
-      SESSION_SECRET: ci-session-secret-0123456789abcdef0123456789abcdef
-      SETUP_TOKEN: ci-setup-token-0123456789abcdef0123456789abcdef
-      OWNER_RECOVERY_TOKEN: ""
-      DB_PATH: ${{ github.workspace }}/data/test.sqlite
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -38,14 +30,14 @@ jobs:
         run: composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
 
       - name: Lint PHP syntax
-        run: find src public tests -name '*.php' -print0 | xargs -0 -n1 php -l
+        run: find src tests index.php -name '*.php' -print0 | xargs -0 -n1 php -l
 
       - name: Start built-in server
         run: |
-          php -S 127.0.0.1:8080 -t public public/index.php > /tmp/php-server.log 2>&1 &
+          php -S 127.0.0.1:8080 -t . index.php > /tmp/php-server.log 2>&1 &
           echo $! > /tmp/php-server.pid
           for i in $(seq 1 40); do
-            if curl -fsS -o /dev/null http://127.0.0.1:8080/; then
+            if curl -fsS -o /dev/null http://127.0.0.1:8080/install; then
               echo "Server is ready"
               exit 0
             fi

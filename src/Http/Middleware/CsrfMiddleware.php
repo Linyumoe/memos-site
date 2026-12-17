@@ -31,7 +31,10 @@ final class CsrfMiddleware implements MiddlewareInterface
         $needsCookie = $token !== $existing;
 
         $method = strtoupper($request->getMethod());
-        if (in_array($method, self::UNSAFE_METHODS, true)) {
+        // Once installed, /install always returns 404 (no state change), so it
+        // does not need a CSRF token; the 404 route handles GET and POST alike.
+        $path = rtrim($request->getUri()->getPath(), '/');
+        if ($path !== '/install' && in_array($method, self::UNSAFE_METHODS, true)) {
             $post = $request->getParsedBody();
             if (!is_array($post)) {
                 $post = $_POST;

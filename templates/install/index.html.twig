@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>安装向导 · 个人碎片笔记站</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<main class="page install-page">
+  <div class="form-page">
+    <div class="form-card install-card">
+      <h1 class="page-title">站点安装向导</h1>
+      <p class="page-subtitle">填写下方信息即可完成安装：系统将自动生成 <code>data/config.php</code>、创建数据库并初始化站长（owner）账号，无需手工创建 <code>.env</code> 或执行命令行。</p>
+
+      {% if error %}<div class="alert alert-error" role="alert">{{ error }}</div>{% endif %}
+
+      <section class="install-section" aria-labelledby="env-title">
+        <h2 id="env-title" class="section-title">环境自检</h2>
+        <ul class="env-checks">
+          {% for item in env.checks %}
+            <li class="env-check env-check-{{ item.status }}">
+              <span class="env-check-badge">{{ item.status == 'ok' ? '通过' : (item.status == 'warn' ? '提示' : '未通过') }}</span>
+              <span class="env-check-label">{{ item.label }}</span>
+              <span class="env-check-detail">{{ item.detail }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+        {% if env.blocking is not empty %}
+          <div class="alert alert-error" role="alert">
+            <strong>安装被阻止：</strong>请先解决上面的未通过项，然后刷新本页重试。
+          </div>
+        {% endif %}
+        {% if not env.server.htaccess %}
+          <div class="alert alert-info">
+            <strong>需要手动添加的目录拒绝规则：</strong>当前服务器可能不读取 <code>.htaccess</code>。即使安装完成后台可用，也请在面板中添加以下规则，否则 <code>data/app.sqlite</code> 等文件可能被直接下载。
+            <pre class="code-block">{{ env.server.nginx_snippet }}</pre>
+          </div>
+        {% endif %}
+      </section>
+
+      <section class="install-section" aria-labelledby="form-title">
+        <h2 id="form-title" class="section-title">站长账号与站点地址</h2>
+        <form method="post" action="/install" class="stack-form">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <div class="field">
+            <label class="field-label" for="site_url">站点地址</label>
+            <input class="input" id="site_url" name="site_url" type="url" value="{{ values.site_url }}" required maxlength="255" placeholder="https://example.com" autocomplete="url">
+            <p class="field-hint">已按当前访问地址预填，可修改为最终域名（需带 http:// 或 https://，不要带路径和参数）。用于生成永久链接与复制链接地址。</p>
+          </div>
+          <div class="field">
+            <label class="field-label" for="username">站长用户名</label>
+            <input class="input" id="username" name="username" type="text" value="{{ values.username }}" required minlength="2" maxlength="20" autocomplete="username">
+            <p class="field-hint">2–20 位中英文、数字、下划线或连字符，唯一且不区分大小写；也是你的主页地址 /u/用户名。</p>
+          </div>
+          <div class="field">
+            <label class="field-label" for="display_name">显示名（可选）</label>
+            <input class="input" id="display_name" name="display_name" type="text" value="{{ values.display_name }}" maxlength="30" autocomplete="nickname">
+            <p class="field-hint">留空则使用用户名；最多 30 个字符。</p>
+          </div>
+          <div class="field">
+            <label class="field-label" for="password">密码</label>
+            <input class="input" id="password" name="password" type="password" required minlength="8" maxlength="72" autocomplete="new-password">
+            <p class="field-hint">8–72 个字符，建议 10 位以上。</p>
+          </div>
+          <div class="field">
+            <label class="field-label" for="password_confirm">确认密码</label>
+            <input class="input" id="password_confirm" name="password_confirm" type="password" required minlength="8" maxlength="72" autocomplete="new-password">
+          </div>
+          <button type="submit" class="btn btn-primary btn-block" {{ env.ok ? '' : 'disabled' }}>完成安装并创建站长账号</button>
+        </form>
+      </section>
+
+      <div class="alert alert-info install-note">
+        <strong>安全提示：</strong>安装向导没有口令保护，<strong>谁先完成安装，谁就是站长</strong>。上传部署包后请立刻打开本站完成安装；在完成安装前不要把地址发给别人。若不慎被他人抢注，删除整个 <code>data/</code> 目录即可回到未安装状态重新安装（已有数据会一并清空）。安装完成后本页面将关闭（404）。
+      </div>
+    </div>
+  </div>
+</main>
+</body>
+</html>

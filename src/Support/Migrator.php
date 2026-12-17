@@ -89,6 +89,9 @@ final class Migrator
                     updated_at TEXT NOT NULL,
                     last_login_at TEXT NULL
                 )",
+                // Exactly one owner can ever exist: concurrent/repeated installs
+                // can only create a single owner (installation safety net).
+                "CREATE UNIQUE INDEX idx_users_single_owner ON users(role) WHERE role = 'owner'",
                 "CREATE TABLE sessions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
