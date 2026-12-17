@@ -19,9 +19,12 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: pdo_sqlite, sqlite3, gd, mbstring, fileinfo, openssl, zip, curl
+          extensions: pdo_sqlite, sqlite3, gd, mbstring, openssl, zip, curl
           tools: composer:v2
           coverage: none
+
+      - name: Report PHP extensions
+        run: php -v && php -m
 
       - name: Validate composer.json
         run: composer validate --strict
@@ -30,14 +33,14 @@ jobs:
         run: composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
 
       - name: Lint PHP syntax
-        run: find src tests index.php -name '*.php' -print0 | xargs -0 -n1 php -l
+        run: find src tests index.php install.php -name '*.php' -print0 | xargs -0 -n1 php -l
 
       - name: Start built-in server
         run: |
           php -S 127.0.0.1:8080 -t . index.php > /tmp/php-server.log 2>&1 &
           echo $! > /tmp/php-server.pid
           for i in $(seq 1 40); do
-            if curl -fsS -o /dev/null http://127.0.0.1:8080/install; then
+            if [ "$(curl -fsS http://127.0.0.1:8080/__health 2>/dev/null)" = "memos-health-ok" ]; then
               echo "Server is ready"
               exit 0
             fi

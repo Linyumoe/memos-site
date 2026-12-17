@@ -21,7 +21,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: pdo_sqlite, sqlite3, gd, mbstring, fileinfo, openssl, zip, curl
+          extensions: pdo_sqlite, sqlite3, gd, mbstring, openssl, zip, curl
           tools: composer:v2
           coverage: none
 
@@ -33,7 +33,12 @@ jobs:
           set -euo pipefail
           rm -rf build
           mkdir -p build
-          cp -R index.php .htaccess assets src templates vendor composer.json composer.lock README.md SPEC.md build/
+          cp -R index.php install.php .htaccess assets src templates vendor composer.json composer.lock build/
+          # README.md / SPEC.md / data/ / any zip must never sit in the site root after extraction
+          if find build \( -type f \( -name 'README.md' -o -name 'SPEC.md' -o -name '*.zip' \) -o -path 'build/data/*' \) | grep -q .; then
+            echo "Forbidden file found in deploy package" >&2
+            exit 1
+          fi
           cd build
           zip -rq ../memos-site-deploy.zip .
           cd ..
@@ -53,5 +58,5 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
             || gh release create "$GITHUB_REF_NAME" --title "Release $GITHUB_REF_NAME" \
-                 --notes "部署包（含 vendor/，不含 data/ 与配置）：解压到站点根目录后访问 /install 完成安装。" 
+                 --notes "部署包（含 vendor/，不含 data/、配置、README.md 与 SPEC.md）：解压到站点根目录后直接打开首页即为安装向导（/install.php 为兜底）；Nginx 主机请先按 README 配置规则。" 
           gh release upload "$GITHUB_REF_NAME" memos-site-deploy.zip --clobber

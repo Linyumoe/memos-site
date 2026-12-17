@@ -3,6 +3,7 @@
 {% block content %}
 <div class="detail-head">
   <a class="btn btn-text" href="/">← 返回时间线</a>
+  {% if current_user %}<a class="btn btn-primary btn-sm js-focus-editor" href="/#editor">写笔记</a>{% endif %}
 </div>
 <div class="memo-detail">
   {% include 'partials/_memo_card.html.twig' %}

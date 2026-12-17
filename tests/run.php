@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 require __DIR__ . '/HttpClient.php';
 
+use App\Http\InstallHandler;
 use App\Support\EnvironmentCheck;
+use App\Support\InstallationProbe;
 
 $basePath = dirname(__DIR__);
 $baseUrl = rtrim((string) (getenv('TEST_BASE_URL') ?: 'http://127.0.0.1:8080'), '/');
@@ -55,14 +57,26 @@ function checkStatus(string $name, TestResponse $response, int $expected): void
     check($name, $response->status === $expected, $detail);
 }
 
-function checkContains(string $name, TestResponse $response, string $needle): void
+function checkContains(string $name, TestResponse|string $response, string $needle): void
 {
-    check($name, str_contains($response->body, $needle), "missing needle: {$needle}");
+    $body = $response instanceof TestResponse ? $response->body : $response;
+    check($name, str_contains($body, $needle), "missing needle: {$needle}");
 }
 
-function checkNotContains(string $name, TestResponse $response, string $needle): void
+function checkNotContains(string $name, TestResponse|string $response, string $needle): void
 {
-    check($name, !str_contains($response->body, $needle), "unexpected needle present: {$needle}");
+    $body = $response instanceof TestResponse ? $response->body : $response;
+    check($name, !str_contains($body, $needle), "unexpected needle present: {$needle}");
+}
+
+function checkStrContains(string $name, string $haystack, string $needle): void
+{
+    check($name, str_contains($haystack, $needle), 'missing needle: ' . $needle);
+}
+
+function checkStrNotContains(string $name, string $haystack, string $needle): void
+{
+    check($name, !str_contains($haystack, $needle), 'unexpected needle present: ' . $needle);
 }
 
 function csrfFrom(TestResponse $response): string
@@ -124,6 +138,38 @@ function sessionTokenFromJar(string $jarFile): ?string
     return null;
 }
 
+function cardHtml(string $html, int $id): string
+{
+    if (preg_match('/<article class="memo-card" id="memo-' . $id . '".*?<\/article>/s', $html, $m)) {
+        return $m[0];
+    }
+    return '';
+}
+
+function opsHtml(string $cardHtml): string
+{
+    if (preg_match('/<div class="memo-ops"[^>]*>(.*?)<\/div>\s*<\/header>/s', $cardHtml, $m)) {
+        return $m[1];
+    }
+    return '';
+}
+
+function appBarHtml(string $html): string
+{
+    if (preg_match('/<header class="app-bar.*?<\/header>/s', $html, $m)) {
+        return $m[0];
+    }
+    return '';
+}
+
+function footerHtml(string $html): string
+{
+    if (preg_match('/<footer class="site-footer".*?<\/footer>/s', $html, $m)) {
+        return $m[0];
+    }
+    return '';
+}
+
 function createMemo(TestHttpClient $client, string $content, string $visibility = 'public', ?string $csrf = null): TestResponse
 {
     if ($csrf === null) {
@@ -141,19 +187,27 @@ function createMemo(TestHttpClient $client, string $content, string $visibility 
 echo "\n== A. 网页安装向导、环境自检与数据目录保护 ==\n";
 $visitor = new TestHttpClient($baseUrl);
 
-// Uninstalled state: every page request redirects to /install; static assets still load.
+// Uninstalled state: / and /install.php render the installer directly (200),
+// /install is an alias, /__health returns the fixed marker and static assets load.
 $homePre = $visitor->get('/');
-checkStatus('未安装时首页重定向到安装向导（302）', $homePre, 302);
-check('未安装时首页重定向目标为 /install', $homePre->location() === '/install', (string) $homePre->location());
+checkStatus('未安装时首页直接渲染安装向导（200，不重定向）', $homePre, 200);
+checkContains('未安装时首页即安装页', $homePre, '站点安装向导');
+check('未安装时首页不重定向到 /install', $homePre->location() === null, (string) $homePre->location());
 $loginPre = $visitor->get('/login');
-checkStatus('未安装时登录页重定向到安装向导', $loginPre, 302);
-check('未安装时登录页重定向目标为 /install', $loginPre->location() === '/install');
+checkStatus('未安装时访问登录页也直接渲染安装向导（200）', $loginPre, 200);
+checkContains('未安装时登录页请求渲染安装页', $loginPre, '站点安装向导');
 $regPre = $visitor->get('/register');
-checkStatus('未安装时注册页重定向到安装向导', $regPre, 302);
+checkStatus('未安装时访问注册页也直接渲染安装向导（200）', $regPre, 200);
 $unknownPre = $visitor->get('/some/unknown-page');
-checkStatus('未安装时未知路径也重定向到安装向导', $unknownPre, 302);
+checkStatus('未安装时未知路径也直接渲染安装向导（200）', $unknownPre, 200);
 $postPre = $visitor->post('/login', ['username' => 'x', 'password' => 'y']);
-checkStatus('未安装时 POST 也重定向到安装向导', $postPre, 302);
+check('未安装时 POST 不重定向、原地渲染安装页（缺 CSRF 为 403 校验页）', $postPre->status === 403 && $postPre->location() === null && str_contains($postPre->body, '站点安装向导'), 'status=' . $postPre->status);
+$installPhpPre = $visitor->get('/install.php');
+checkStatus('未安装时真实文件 /install.php 可直接打开安装页（200）', $installPhpPre, 200);
+checkContains('/install.php 渲染同一安装页面', $installPhpPre, '站点安装向导');
+$healthPre = $visitor->get('/__health');
+checkStatus('未安装时 /__health 返回 200', $healthPre, 200);
+check('未安装时 /__health 返回固定标记', $healthPre->body === 'memos-health-ok', $healthPre->body);
 $asset = $visitor->get('/assets/app.css');
 checkStatus('静态资源 /assets/app.css 正常加载（200）', $asset, 200);
 check('静态 CSS 内容类型正确', str_contains((string) $asset->header('content-type'), 'text/css'), (string) $asset->header('content-type'));
@@ -166,12 +220,112 @@ $envPhp = EnvironmentCheck::evaluate($basePath, ['php_version_id' => 80100, 'php
 check('环境自检：PHP < 8.2 阻止安装', $envPhp['ok'] === false && count($envPhp['blocking']) >= 1);
 $envExt = EnvironmentCheck::evaluate($basePath, ['php_version_id' => 80300, 'php_version' => '8.3.0', 'extensions' => ['mbstring', 'fileinfo', 'openssl'], 'gd_webp' => true, 'data_writable' => true, 'server_software' => 'Apache']);
 check('环境自检：缺少必需扩展阻止安装', $envExt['ok'] === false && str_contains(implode(' ', $envExt['blocking']), 'pdo_sqlite'));
+$envNoFinfo = EnvironmentCheck::evaluate($basePath, ['php_version_id' => 80300, 'php_version' => '8.3.0', 'extensions' => ['pdo_sqlite', 'mbstring', 'openssl'], 'gd_webp' => true, 'data_writable' => true, 'server_software' => 'Apache']);
+$finfoDetails = implode(' ', array_map(static fn ($c) => (string) ($c['detail'] ?? ''), $envNoFinfo['checks']));
+check('环境自检：缺少 fileinfo 不阻止安装（仅提示回退 getimagesize）', $envNoFinfo['ok'] === true && str_contains($finfoDetails, 'getimagesize'));
 $envWrite = EnvironmentCheck::evaluate($basePath, ['php_version_id' => 80300, 'php_version' => '8.3.0', 'extensions' => ['pdo_sqlite', 'mbstring', 'fileinfo', 'openssl'], 'gd_webp' => true, 'data_writable' => false, 'server_software' => 'Apache']);
 check('环境自检：data/ 不可写阻止安装', $envWrite['ok'] === false && str_contains(implode(' ', $envWrite['blocking']), 'data/ 目录不可写'));
 $envNoGd = EnvironmentCheck::evaluate($basePath, ['php_version_id' => 80300, 'php_version' => '8.3.0', 'extensions' => ['pdo_sqlite', 'mbstring', 'fileinfo', 'openssl'], 'gd_webp' => false, 'imagick' => false, 'data_writable' => true, 'server_software' => 'Apache']);
 check('环境自检：缺少 GD/Imagick 仅提示不阻止', $envNoGd['ok'] === true && $envNoGd['warnings'] !== []);
 $envNginx = EnvironmentCheck::evaluate($basePath, ['php_version_id' => 80300, 'php_version' => '8.3.0', 'extensions' => ['pdo_sqlite', 'mbstring', 'fileinfo', 'openssl'], 'gd_webp' => true, 'data_writable' => true, 'server_software' => 'nginx/1.24']);
-check('环境自检：Nginx 给出不读 .htaccess 的警告与规则片段', $envNginx['server']['htaccess'] === false && str_contains(implode(' ', $envNginx['warnings']), 'Nginx 拒绝规则') && str_contains($envNginx['server']['nginx_snippet'], 'location ~ ^/(?:data|src'));
+check('环境自检：Nginx 识别为不读 .htaccess 并给出警告', $envNginx['server']['htaccess'] === false && $envNginx['server']['nginx'] === true && str_contains(implode(' ', $envNginx['warnings']), '不读取 .htaccess'));
+check('Nginx 规则片段（v1.4）：含 try_files、目录拒绝、点文件、敏感后缀与 composer.* 且不再使用 deny all',
+    str_contains($envNginx['server']['nginx_snippet'], 'try_files $uri $uri/ /index.php?$query_string')
+    && str_contains($envNginx['server']['nginx_snippet'], 'location ~ ^/(?:data|src|templates|vendor|tests|\.git|\.github)(?:/|$)')
+    && str_contains($envNginx['server']['nginx_snippet'], 'location ~ /\\.(?!well-known/)')
+    && str_contains($envNginx['server']['nginx_snippet'], 'sqlite|sqlite3|db|twig|md|lock|log|zip')
+    && str_contains($envNginx['server']['nginx_snippet'], 'composer\\.json|composer\\.lock')
+    && !str_contains($envNginx['server']['nginx_snippet'], 'deny all'));
+
+// Double probe logic (SPEC v1.4) through the fixed-path test seam.
+$probeFetch = static function (array $responses): callable {
+    return static function (string $url) use ($responses) {
+        foreach ($responses as $suffix => $result) {
+            if (str_ends_with($url, $suffix)) {
+                return $result;
+            }
+        }
+        return null;
+    };
+};
+$probeGreen = InstallationProbe::run('http://example.test', $probeFetch([
+    '/__health' => ['status' => 200, 'body' => 'memos-health-ok'],
+    '/templates/home.html.twig' => ['status' => 404, 'body' => 'not found'],
+]));
+check('双探测：路由 200 含标记 + 模板 404 → 绿色通过', $probeGreen['state'] === InstallationProbe::STATE_GREEN && $probeGreen['failed'] === []);
+$probeRedA = InstallationProbe::run('http://example.test', $probeFetch([
+    '/__health' => ['status' => 404, 'body' => 'not found'],
+    '/templates/home.html.twig' => ['status' => 404, 'body' => 'not found'],
+]));
+check('双探测：仅配拒绝规则未配 try_files（A=404）→ 红色', $probeRedA['state'] === InstallationProbe::STATE_RED && str_contains(implode(' ', $probeRedA['failed']), '页面路由未生效'));
+$probeRedB = InstallationProbe::run('http://example.test', $probeFetch([
+    '/__health' => ['status' => 200, 'body' => 'memos-health-ok'],
+    '/templates/home.html.twig' => ['status' => 200, 'body' => '{{ template }}'],
+]));
+check('双探测：只配 try_files 未配拒绝规则（B=200）→ 红色', $probeRedB['state'] === InstallationProbe::STATE_RED && str_contains(implode(' ', $probeRedB['failed']), '目录保护规则尚未生效'));
+$probeGreen403 = InstallationProbe::run('http://example.test', $probeFetch([
+    '/__health' => ['status' => 200, 'body' => 'memos-health-ok'],
+    '/templates/home.html.twig' => ['status' => 403, 'body' => 'forbidden'],
+]));
+check('双探测：目录保护返回 403 也通过', $probeGreen403['state'] === InstallationProbe::STATE_GREEN);
+$probeYellow = InstallationProbe::run('http://example.test', $probeFetch([
+    '/__health' => null,
+    '/templates/home.html.twig' => null,
+]));
+check('双探测：主机禁外连无法探测 → 黄色警告', $probeYellow['state'] === InstallationProbe::STATE_YELLOW);
+$probeMark = InstallationProbe::run('http://example.test', $probeFetch([
+    '/__health' => ['status' => 200, 'body' => 'something-else'],
+    '/templates/home.html.twig' => ['status' => 404, 'body' => ''],
+]));
+check('双探测：/__health 未含固定标记 → 红色', $probeMark['state'] === InstallationProbe::STATE_RED);
+
+// Simulated Nginx install pages (render with env/probe seams, no HTTP self-call).
+$simulateInstallPage = static function (string $probeState, ?array $probeResult, array $extraPost = []) use ($basePath, $baseUrl): string {
+    $envOverrides = [
+        'php_version_id' => 80236, 'php_version' => '8.2.36',
+        'extensions' => ['pdo_sqlite', 'mbstring', 'openssl', 'gd', 'fileinfo'],
+        'gd_webp' => true, 'imagick' => false, 'data_writable' => true,
+        'server_software' => 'nginx/1.30.8',
+    ];
+    $runner = $probeResult === null ? null : static function (string $url) use ($probeResult) {
+        return str_contains($url, '/__health') ? ($probeResult['a'] ?? null) : ($probeResult['b'] ?? null);
+    };
+    $handler = new InstallHandler($basePath, $envOverrides, $runner);
+    $factory = new \Slim\Psr7\Factory\ServerRequestFactory();
+    $request = $factory->createServerRequest('GET', $baseUrl . '/');
+    return (string) $handler->handle($request, null)->getBody();
+};
+$nginxRedA = $simulateInstallPage('red', ['a' => ['status' => 404, 'body' => 'not found'], 'b' => ['status' => 404, 'body' => '']]);
+checkStrContains('Nginx 安装页（红）：标题含当前服务器', $nginxRedA, '需要手动添加的 Nginx 规则（当前服务器：nginx/1.30.8）');
+checkStrContains('Nginx 安装页（红）：明确写出 Nginx 不读取 .htaccess', $nginxRedA, '不会读取 <code>.htaccess</code>');
+checkStrContains('Nginx 安装页（红）：给出 v1.4 完整规则（try_files）', $nginxRedA, 'try_files $uri $uri/ /index.php?$query_string');
+checkStrContains('Nginx 安装页（红）：给出目录拒绝与后缀兜底', $nginxRedA, 'sqlite|sqlite3|db|twig|md|lock|log|zip');
+checkStrContains('Nginx 安装页（红）：失败项说明路由未生效', $nginxRedA, '页面路由未生效');
+checkStrContains('Nginx 安装页（红）：提交按钮被禁用', $nginxRedA, 'js-install-submit" disabled');
+checkStrNotContains('Nginx 安装页不再使用旧版 deny all 片段', $nginxRedA, 'deny all');
+checkStrContains('Nginx 安装页保留静态兜底提示行', $nginxRedA, '当前为 Nginx：路由与目录保护由面板中的 Nginx 规则提供');
+$nginxRedB = $simulateInstallPage('red', ['a' => ['status' => 200, 'body' => 'memos-health-ok'], 'b' => ['status' => 200, 'body' => '{{ home }}']]);
+checkStrContains('Nginx 安装页（红 B）：目录保护未生效提示', $nginxRedB, '目录保护规则尚未生效，安装后 data/app.sqlite 会被直接下载');
+checkStrContains('Nginx 安装页（红 B）：提交按钮被禁用', $nginxRedB, 'js-install-submit" disabled');
+$nginxGreen = $simulateInstallPage('green', ['a' => ['status' => 200, 'body' => 'memos-health-ok'], 'b' => ['status' => 404, 'body' => '']]);
+checkStrContains('Nginx 安装页（绿）：显示规则已生效', $nginxGreen, 'Nginx 规则已生效（路由 + 目录保护）');
+checkStrContains('Nginx 安装页（绿）：规则折叠在「查看规则」里', $nginxGreen, '<summary>查看规则</summary>');
+checkStrNotContains('Nginx 安装页（绿）：提交按钮可用', $nginxGreen, 'js-install-submit" disabled');
+$nginxYellow = $simulateInstallPage('yellow', ['a' => null, 'b' => null]);
+checkStrContains('Nginx 安装页（黄）：提示无法自动探测', $nginxYellow, '无法自动探测 Nginx 规则是否生效');
+checkStrContains('Nginx 安装页（黄）：两个确认勾选框', $nginxYellow, 'name="probe_confirm_route"');
+checkStrContains('Nginx 安装页（黄）：第二个确认勾选框', $nginxYellow, 'name="probe_confirm_protect"');
+checkStrContains('Nginx 安装页（黄）：未勾选时禁用提交', $nginxYellow, 'js-install-submit" disabled');
+checkStrContains('Nginx 安装页（黄）：仍展开完整规则', $nginxYellow, 'location ~ /\\.(?!well-known/)');
+// POST while Nginx probe is red must be refused (422) and create nothing.
+$handlerRed = new InstallHandler($basePath, [
+    'php_version_id' => 80236, 'php_version' => '8.2.36',
+    'extensions' => ['pdo_sqlite', 'mbstring', 'openssl', 'gd'], 'gd_webp' => true, 'imagick' => false,
+    'data_writable' => true, 'server_software' => 'nginx/1.30.8',
+], static fn (string $url) => str_contains($url, '/__health') ? ['status' => 404, 'body' => ''] : ['status' => 404, 'body' => '']);
+$redPostReq = (new \Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest('POST', $baseUrl . '/install');
+$redResp = $handlerRed->handle($redPostReq, null);
+check('Nginx 探测红色时提交安装被拒绝（非 302 且不落盘）', $redResp->getStatusCode() !== 302 && !is_file($basePath . '/data/config.php'));
 
 // Wizard page + CSRF cookie.
 $installClient = new TestHttpClient($baseUrl);
@@ -186,6 +340,10 @@ checkContains('安装页展示环境自检', $installPage, '环境自检');
 checkContains('安装页提示抢注风险与 data/ 重装方法', $installPage, '谁先完成安装，谁就是站长');
 checkContains('安装页说明删除 data/ 可重新安装', $installPage, '删除整个');
 check('安装页不包含明文 .env 配置要求', !str_contains($installPage->body, 'SETUP_TOKEN'));
+checkContains('安装页表单带探测状态（PHP 内置开发服务器跳过自探测）', $installPage, 'data-probe-state="none"');
+checkContains('安装页在环境通过时允许提交', $installPage, 'data-env-ok="1"');
+checkNotContains('安装页提交按钮默认可用（非 disabled）', $installPage, 'js-install-submit" disabled');
+check('安装页引用前端脚本处理勾选确认', str_contains($installPage->body, '/assets/app.js'));
 $installCsrf = csrfFrom($installPage);
 check('安装 CSRF Cookie 为 HttpOnly + SameSite=Lax', (bool) preg_grep('/install_csrf=.*HttpOnly.*SameSite=Lax/', $installPage->headers('set-cookie')));
 $installCsp = (string) $installPage->header('content-security-policy');
@@ -252,7 +410,17 @@ check('安装向导写入站长显示名', is_array($ownerRow) && $ownerRow['dis
 check('站长密码以哈希存储（非明文、非简单 md5）', is_array($ownerRow) && $ownerRow['password_hash'] !== 'OwnerPass123!' && preg_match('/^\$(argon2id|2y)\$/', (string) $ownerRow['password_hash']) === 1, (string) ($ownerRow['password_hash'] ?? ''));
 check('数据库仅存在一名 owner', (int) $pdo->query("SELECT COUNT(*) FROM users WHERE role = 'owner'")->fetchColumn() === 1);
 check('安装表单不含 role 字段（不能指定角色）', !str_contains($installPage->body, 'name="role"'));
-check('安装后数据表全部初始化', (int) $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('users', 'sessions', 'memos', 'settings', 'rate_limits', 'admin_logs')")->fetchColumn() === 6);
+check('安装后数据表全部初始化', (int) $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('users', 'sessions', 'memos', 'settings', 'rate_limits', 'admin_logs', 'memo_images', 'titles', 'user_titles')")->fetchColumn() === 9);
+$userColumns = array_column($pdo->query('PRAGMA table_info(users)')->fetchAll(), 'name');
+check('users 表预留 avatar_key / avatar_updated_at 列（v1.6）', in_array('avatar_key', $userColumns, true) && in_array('avatar_updated_at', $userColumns, true));
+check('users 表预留 title_id 列（v1.10）', in_array('title_id', $userColumns, true));
+$titleColumns = array_column($pdo->query('PRAGMA table_info(titles)')->fetchAll(), 'name');
+check('titles 表含 name / color / created_at / updated_at', $titleColumns === ['id', 'name', 'color', 'created_at', 'updated_at'], implode(',', $titleColumns));
+$userTitleColumns = array_column($pdo->query('PRAGMA table_info(user_titles)')->fetchAll(), 'name');
+check('user_titles 表含 user_id / title_id / granted_at / granted_by', $userTitleColumns === ['user_id', 'title_id', 'granted_at', 'granted_by'], implode(',', $userTitleColumns));
+check('titles.color 仅允许 9 个白名单值', str_contains((string) $pdo->query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'titles'")->fetchColumn(), "'violet'"));
+$titleFk = $pdo->query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")->fetchColumn();
+check('users.title_id 外键 ON DELETE SET NULL', str_contains((string) $titleFk, 'ON DELETE SET NULL'));
 
 // Auto-login + site usable.
 $owner = $installClient;
@@ -262,12 +430,17 @@ checkContains('首页显示站点名', $ownerHome, '碎片笔记');
 checkContains('安装后首页显示站长标识', $ownerHome, '站长');
 checkContains('安装成功 Flash 提示', $ownerHome, '站点安装完成');
 checkNotContains('安装 Flash 只展示一次', $owner->get('/'), '站点安装完成');
-checkContains('站长可见后台入口', $ownerHome, 'href="/admin"');
-checkContains('登录后可见写笔记入口', $ownerHome, '写笔记');
-checkContains('登录后可见退出按钮', $ownerHome, '>退出</button>');
+checkContains('站长可在头像下拉菜单看到后台入口', $ownerHome, 'href="/admin"');
+checkContains('登录后首页时间线顶部直接内嵌编辑器', $ownerHome, 'id="editor"');
+checkContains('登录后首页时间线顶部为编辑态（editor-home）', $ownerHome, 'editor editor-home');
+checkContains('登录后可见头像芯片菜单退出登录按钮', $ownerHome, '退出登录</span>');
 checkContains('首页默认 robots noindex', $ownerHome, '<meta name="robots" content="noindex, nofollow">');
 $ownerReg = $owner->get('/register');
 checkStatus('安装后注册页为普通注册（200）', $ownerReg, 200);
+checkStatus('已安装后 /install.php 返回 404', $visitor->get('/install.php'), 404);
+checkStatus('已安装后 POST /install.php 返回 404', $visitor->post('/install.php', ['username' => 'x']), 404);
+$healthInstalled = $visitor->get('/__health');
+check('已安装后 /__health 仍返回固定标记', $healthInstalled->status === 200 && $healthInstalled->body === 'memos-health-ok', $healthInstalled->status . ' ' . $healthInstalled->body);
 
 // Security headers on app responses.
 $csp = (string) $ownerHome->header('content-security-policy');
@@ -351,8 +524,9 @@ $r = $alice2->post('/login', ['_csrf' => csrfFrom($lp), 'username' => 'ALICE', '
 checkStatus('用户名不区分大小写可登录并跳转', $r, 302);
 check('登录跳转首页', $r->location() === '/');
 $alice2Home = $alice2->get('/');
-checkContains('alice2 登录态显示写笔记', $alice2Home, '写笔记');
-checkContains('alice2 登录态显示账户入口', $alice2Home, 'href="/account"');
+checkContains('alice2 登录态首页显示内联编辑器', $alice2Home, 'class="editor editor-home');
+checkContains('alice2 登录态头像下拉菜单含账户设置', $alice2Home, '账户设置</span>');
+checkContains('alice2 登录态头像芯片带 aria-label', $alice2Home, 'aria-label="账户菜单：');
 
 $aliceCsrf = csrfFrom($alice->get('/'));
 
@@ -706,6 +880,10 @@ checkStatus('登出成功（302）', $r, 302);
 check('登出跳转首页', $r->location() === '/');
 checkStatus('登出后访问账户页跳转登录', $logoutClient->get('/account'), 302);
 check('登出后会话记录已吊销', $tokenBeforeLogout !== null && dbRow($pdo, 'SELECT revoked_at FROM sessions WHERE token_hash = ?', [hash('sha256', $tokenBeforeLogout)])['revoked_at'] !== null);
+// The logout test clones alice's cookie jar, so it revokes alice's own session token too; sign alice back in for later UI checks.
+$aliceLoginPage = $alice->get('/login');
+$r = $alice->post('/login', ['_csrf' => csrfFrom($aliceLoginPage), 'username' => 'alice', 'password' => 'AliceNewPass123!']);
+checkStatus('登出测试后 alice 重新登录成功（302）', $r, 302);
 
 // ---------------------------------------------------------------------------
 echo "\n== K. 发布频率限制与分页 ==\n";
@@ -808,6 +986,178 @@ $r = $lock->post('/login', ['_csrf' => $lockCsrf, 'username' => 'alice', 'passwo
 checkStatus('未配置 TRUSTED_PROXY 时伪造 X-Forwarded-For 无法绕过锁定', $r, 429);
 
 // ---------------------------------------------------------------------------
+echo "\n== O. M1 界面改版：顶栏 / 内联编辑器 / 卡片操作组 / 头衔预留 / 注册开关 ==\n";
+$guestUi = $visitor->get('/');
+$guestBar = appBarHtml($guestUi->body);
+check('顶栏包含品牌与搜索框', str_contains($guestBar, 'class="brand"') && str_contains($guestBar, 'name="q"'));
+check('顶栏搜索框内嵌图标提交按钮且无独立「搜索」文字按钮', str_contains($guestBar, 'search-submit') && str_contains($guestBar, 'aria-label="提交搜索"') && preg_match('/<button[^>]*>\s*搜索\s*<\/button>/u', $guestBar) !== 1);
+check('顶栏搜索框含清除按钮', str_contains($guestBar, 'js-search-clear'));
+check('顶栏含主题切换与手机搜索图标按钮', str_contains($guestBar, 'js-theme-toggle') && str_contains($guestBar, 'js-search-toggle'));
+check('未登录顶栏含登录与注册按钮（注册开放时）', str_contains($guestBar, 'href="/login"') && str_contains($guestBar, 'href="/register"'));
+check('顶栏移除平铺的写笔记/账户/后台/退出', !str_contains($guestBar, 'href="/memos/new"') && !str_contains($guestBar, 'href="/account"') && !str_contains($guestBar, '/logout') && !str_contains($guestBar, 'class="app-nav"'));
+check('未登录首页不显示编辑器而显示「登录后即可发布笔记」提示条', !str_contains($guestUi->body, 'class="editor editor-home') && str_contains($guestUi->body, '登录后即可发布笔记'));
+$guestFooter = footerHtml($guestUi->body);
+check('页脚为紧凑单行纯文字（仅一个段落、单行容器）', substr_count($guestFooter, '<p') === 1 && str_contains($guestFooter, 'site-footer-line'));
+check('页脚包含版权行与站点名', str_contains($guestFooter, '© ') && str_contains($guestFooter, '碎片笔记'));
+checkStrNotContains('页脚不再逐项拆成多段', $guestFooter, '<p>©');
+$loginPageOpen = $visitor->get('/login');
+checkContains('注册开放时登录页保留注册链接', $loginPageOpen, 'href="/register"');
+
+$ownerUi = $ownerRelogin->get('/');
+$ownerBar = appBarHtml($ownerUi->body);
+check('登录后顶栏显示头像芯片与下拉菜单', str_contains($ownerBar, 'avatar-chip') && str_contains($ownerBar, 'account-menu-panel') && str_contains($ownerBar, 'aria-haspopup="menu"'));
+check('头像下拉菜单含账户设置 / 后台（owner）/ 退出登录', str_contains($ownerBar, 'href="/account"') && str_contains($ownerBar, 'href="/admin"') && str_contains($ownerBar, '退出登录'));
+check('头像芯片在顶栏不显示头衔胶囊', !preg_match('/<button[^>]*class="avatar-chip.*?title-pill.*?<\/button>/s', $ownerBar));
+$bobBar = appBarHtml($bob2->get('/')->body);
+check('普通用户头像菜单不含后台入口', str_contains($bobBar, 'href="/account"') && !str_contains($bobBar, 'href="/admin"') && str_contains($bobBar, '退出登录'));
+check('顶栏不再平铺写笔记入口', !str_contains($bobBar, 'href="/memos/new"'));
+
+// Inline editor on home
+checkContains('首页时间线顶部内嵌编辑器（登录态）', $ownerUi, 'class="editor editor-home');
+checkContains('编辑器提交到 /memos 并回首页', $ownerUi, 'action="/memos"');
+checkContains('编辑器含正文文本域 name="content"', $ownerUi, 'name="content"');
+checkContains('编辑器含写 / 预览切换', $ownerUi, 'data-tab="preview"');
+foreach (['bold', 'italic', 'strike', 'heading', 'sup', 'sub', 'quote', 'code', 'link', 'ul', 'ol', 'task', 'hr', 'table'] as $mdAction) {
+    checkContains('格式工具栏包含 data-md=' . $mdAction, $ownerUi, 'data-md="' . $mdAction . '"');
+}
+checkNotContains('M1 不显示工具栏图片按钮', $ownerUi, 'data-md="image"');
+checkContains('格式工具栏按钮带 aria-label 与 tooltip', $ownerUi, 'data-md="bold" aria-label="粗体" data-tooltip="粗体 (Ctrl+B)"');
+checkContains('可见性按钮显示当前状态「公开」', $ownerUi, 'js-visibility-label">公开</span>');
+checkContains('可见性菜单含三项固定副标题（公开）', $ownerUi, '所有人可见，出现在时间线、搜索与用户主页');
+checkContains('可见性菜单含三项固定副标题（仅登录）', $ownerUi, '仅登录用户可见，访客访问链接会看到 404');
+checkContains('可见性菜单含三项固定副标题（仅自己）', $ownerUi, '只有你自己可见（站长也不能查看）');
+checkContains('编辑器含丢弃草稿按钮', $ownerUi, 'js-editor-discard');
+checkContains('编辑器含发布主按钮', $ownerUi, 'js-editor-submit">发布</button>');
+checkContains('手机折叠条「写点什么…」', $ownerUi, 'editor-collapsed-text">写点什么…');
+checkContains('草稿按用户隔离 key', $ownerUi, 'data-draft-key="u' . (int) $pdo->query("SELECT id FROM users WHERE username = 'owner'")->fetchColumn() . ':new"');
+checkContains('编辑器隐藏 redirect_to=/ 回首页', $ownerUi, 'name="redirect_to" value="/"');
+
+// Other pages: write button returns to home editor, no editor there
+$detailAsOwner = $ownerRelogin->get('/m/' . $id1);
+checkContains('详情页提供写笔记按钮回到首页编辑器', $detailAsOwner, 'class="btn btn-primary btn-sm js-focus-editor" href="/#editor">写笔记</a>');
+checkNotContains('详情页不显示内联编辑器', $detailAsOwner, 'class="editor editor-home');
+checkContains('非首页登录后显示手机端写笔记 FAB', $detailAsOwner, 'fab-editor js-focus-editor');
+$profileAsOwner = $ownerRelogin->get('/u/alice');
+checkContains('用户主页提供写笔记按钮', $profileAsOwner, 'js-focus-editor');
+$searchAsOwner = $ownerRelogin->get('/search?q=' . rawurlencode('公开'));
+checkContains('搜索页提供写笔记按钮', $searchAsOwner, 'js-focus-editor');
+
+// Card icon action group
+$guestCard = cardHtml($visitor->get('/m/' . $id1)->body, $id1);
+$guestOps = opsHtml($guestCard);
+check('访客卡片右上操作组仅 1 个图标（复制链接）', substr_count($guestOps, 'class="icon-btn') === 1 && str_contains($guestOps, 'js-copy-link') && !str_contains($guestOps, 'js-edit-memo') && !str_contains($guestOps, 'js-pin-btn') && !str_contains($guestOps, 'js-delete-btn'));
+check('复制链接图标带 aria-label 与 tooltip 文案', str_contains($guestOps, 'aria-label="复制链接"') && str_contains($guestOps, 'data-tooltip="复制链接"'));
+check('复制链接数据为 站点地址/m/{id}', str_contains($guestOps, 'data-copy-url="' . $appUrl . '/m/' . $id1 . '"'));
+checkNotContains('卡片底部不再有文字操作栏', $guestCard, 'memo-actions');
+checkNotContains('卡片不存在「永久链接」按钮', $guestCard, '永久链接');
+checkContains('点击卡片时间进入 /m/{id} 详情页', $guestCard, 'class="memo-time" href="/m/' . $id1 . '"');
+checkContains('卡片时间使用 time 元素', $guestCard, '<time datetime=');
+
+// bob's 20 pagination notes push earlier memos off page 1, so read author cards from detail pages.
+$aliceCard1 = cardHtml($alice->get('/m/' . $id1)->body, $id1);
+$aliceOps = opsHtml($aliceCard1);
+check('作者本人卡片右上操作组为 4 个图标（复制/编辑/置顶/删除）', substr_count($aliceOps, 'class="icon-btn') === 4 && str_contains($aliceOps, 'js-copy-link') && str_contains($aliceOps, 'js-edit-memo') && str_contains($aliceOps, 'js-pin-btn') && str_contains($aliceOps, 'js-delete-btn'));
+check('作者操作组顺序：复制 → 编辑 → 置顶 → 删除', strpos($aliceOps, 'js-copy-link') < strpos($aliceOps, 'js-edit-memo') && strpos($aliceOps, 'js-edit-memo') < strpos($aliceOps, 'js-pin-btn') && strpos($aliceOps, 'js-pin-btn') < strpos($aliceOps, 'js-delete-btn'));
+check('编辑图标带 aria-label 与 tooltip', str_contains($aliceOps, 'js-edit-memo" href="/memos/' . $id1 . '/edit" data-tooltip="编辑" aria-label="编辑"'));
+check('置顶图标带 aria-label 与 tooltip', str_contains($aliceOps, 'data-tooltip="置顶" aria-label="置顶"'));
+check('删除图标最右且使用 error 色样式、带 tooltip', str_contains($aliceOps, 'icon-btn-danger js-delete-btn" data-tooltip="删除" aria-label="删除"') && strpos($aliceOps, 'js-delete-btn') > strpos($aliceOps, 'js-pin-btn'));
+check('作者卡片内含原地切换的内联编辑器（保存 / 取消）', str_contains($aliceCard1, 'class="memo-edit" hidden') && str_contains($aliceCard1, 'js-edit-cancel') && str_contains($aliceCard1, 'js-editor-submit">保存</button>') && str_contains($aliceCard1, 'action="/memos/' . $id1 . '"'));
+$aliceLoginCard = cardHtml($alice->get('/m/' . $id2)->body, $id2);
+checkContains('仅登录笔记显示「仅登录」可见性标签', $aliceLoginCard, 'badge-vis">仅登录');
+$alicePrivateCard = cardHtml($alice->get('/m/' . $id3)->body, $id3);
+checkContains('仅自己笔记显示「仅自己」可见性标签', $alicePrivateCard, 'badge-vis">仅自己');
+checkNotContains('公开笔记不显示可见性标签', $aliceCard1, 'badge-vis');
+
+$ownerCard1 = cardHtml($ownerRelogin->get('/m/' . $id1)->body, $id1);
+$ownerOps1 = opsHtml($ownerCard1);
+check('owner 对他人可见笔记仅 2 个图标（复制 + 删除）', substr_count($ownerOps1, 'class="icon-btn') === 2 && str_contains($ownerOps1, 'js-copy-link') && str_contains($ownerOps1, 'js-delete-btn') && !str_contains($ownerOps1, 'js-edit-memo') && !str_contains($ownerOps1, 'js-pin-btn'));
+$bobViewUi = $bob2->get('/m/' . $id1);
+$bobOtherOps = opsHtml(cardHtml($bobViewUi->body, $id1));
+check('普通用户对他人可见笔记仅 1 个图标（复制链接）', substr_count($bobOtherOps, 'class="icon-btn') === 1 && str_contains($bobOtherOps, 'js-copy-link'));
+
+// Publish via inline editor: redirect_to=/ keeps the user on the timeline
+$aliceCsrfNow2 = csrfFrom($alice->get('/m/' . $id1));
+$r = $alice->post('/memos', ['_csrf' => $aliceCsrfNow2, 'content' => '首页编辑器发布的笔记 #编辑器', 'visibility' => 'login', 'redirect_to' => '/']);
+checkStatus('首页内联编辑器发布成功（302）', $r, 302);
+check('首页内联编辑器发布后回到首页', $r->location() === '/');
+$afterInline = $alice->get('/');
+checkContains('发布成功后首页 Toast/Flash 提示「已发布」', $afterInline, '已发布');
+$inlineId = (int) $pdo->query("SELECT id FROM memos WHERE content LIKE '首页编辑器发布的笔记%' ORDER BY id DESC LIMIT 1")->fetchColumn();
+check('首页内联编辑器发布按所选可见性入库', (string) dbRow($pdo, 'SELECT visibility FROM memos WHERE id = ?', [$inlineId])['visibility'] === 'login');
+checkContains('新笔记出现在时间线顶部操作组为作者 4 图标', opsHtml(cardHtml($afterInline->body, $inlineId)), 'js-pin-btn');
+$r = $alice->post('/memos', ['_csrf' => $aliceCsrfNow2, 'content' => '非法跳转测试', 'visibility' => 'public', 'redirect_to' => 'https://evil.example/phish']);
+checkStatus('发布时外站 redirect_to 被忽略（仍成功）', $r, 302);
+check('外站 redirect_to 回落到 /m/{id}', preg_match('#^/m/\d+$#', (string) $r->location()) === 1, (string) $r->location());
+$evilId = (int) $pdo->query("SELECT id FROM memos WHERE content = '非法跳转测试' ORDER BY id DESC LIMIT 1")->fetchColumn();
+
+// Pin / delete honour a safe same-site "return" target
+$r = $alice->post('/memos/' . $inlineId . '/pin', ['_csrf' => $aliceCsrfNow2, 'return' => '/u/alice']);
+checkStatus('置顶提交成功', $r, 302);
+check('置顶后回到来源页 /u/alice', $r->location() === '/u/alice');
+$pinnedUi = $alice->get('/');
+$pinnedOps = opsHtml(cardHtml($pinnedUi->body, $inlineId));
+checkContains('置顶激活时 aria-label 变为「取消置顶」', $pinnedOps, 'aria-label="取消置顶"');
+checkContains('置顶激活时 tooltip 变为「取消置顶」且 aria-pressed=true', $pinnedOps, 'data-tooltip="取消置顶" aria-label="取消置顶" aria-pressed="true"');
+checkContains('置顶激活时图标高亮 class is-active', $pinnedOps, 'js-pin-btn is-active');
+$r = $alice->post('/memos/' . $inlineId . '/pin', ['_csrf' => $aliceCsrfNow2, 'return' => '/']);
+check('取消置顶后回到首页', $r->location() === '/');
+$r = $alice->post('/memos/' . $inlineId . '/delete', ['_csrf' => $aliceCsrfNow2, 'return' => '//evil.example']);
+checkStatus('删除笔记成功', $r, 302);
+check('删除时非法 return 回落到首页', $r->location() === '/');
+$r = $alice->post('/memos/' . $evilId . '/delete', ['_csrf' => $aliceCsrfNow2, 'return' => '/u/alice']);
+check('删除时合法 return 回到来源页', $r->location() === '/u/alice');
+
+// Preview endpoint (same escaping pipeline as published content)
+$previewResp = $alice->post('/preview', ['_csrf' => $aliceCsrfNow2, 'content' => "<script>alert('p')</script> **粗体** #标签"]);
+$previewJson = json_decode($previewResp->body, true);
+check('预览接口返回安全渲染后的 HTML', $previewResp->status === 200 && is_array($previewJson) && str_contains((string) ($previewJson['html'] ?? ''), '&lt;script&gt;') && !str_contains((string) ($previewJson['html'] ?? ''), '<script>'));
+$guestPreview = $visitor->post('/preview', ['content' => 'x']);
+check('未登录访客不能调用预览接口', in_array($guestPreview->status, [302, 401, 403], true) && json_decode($guestPreview->body, true) === null, 'status=' . $guestPreview->status);
+
+// Title pill (v1.10 read-only reservation in M1)
+$nowIso = gmdate('c');
+dbExec($pdo, "INSERT INTO titles (name, color, created_at, updated_at) VALUES (?, 'rose', ?, ?)", ['<b>测试</b>头衔', $nowIso, $nowIso]);
+$titleId = (int) $pdo->lastInsertId();
+dbExec($pdo, 'UPDATE users SET title_id = ? WHERE username = ?', [$titleId, 'alice']);
+$titleHomeUi = $visitor->get('/m/' . $id1);
+$titleCard = cardHtml($titleHomeUi->body, $id1);
+checkContains('头衔胶囊按白名单颜色类名渲染', $titleCard, 'class="title-pill title-rose"');
+checkContains('头衔名称纯文本转义输出', $titleCard, '&lt;b&gt;测试&lt;/b&gt;头衔');
+checkNotContains('头衔名称不解析为 HTML', $titleCard, '<b>测试</b>头衔');
+check('作者行顺序为 显示名 → 头衔胶囊 → @用户名', strpos($titleCard, 'author-name') < strpos($titleCard, 'title-pill') && strpos($titleCard, 'title-pill') < strpos($titleCard, '@alice'));
+$profileTitleUi = $visitor->get('/u/alice');
+checkContains('用户主页头部渲染头衔胶囊', $profileTitleUi, 'title-pill title-rose');
+$titleDetailUi = $visitor->get('/m/' . $id1);
+checkContains('详情页作者行渲染头衔胶囊', $titleDetailUi, 'title-pill title-rose');
+$bobCardUi = cardHtml($guestUi->body, (int) ($createdIds[count($createdIds) - 1] ?? 0));
+checkNotContains('无头衔用户作者行不渲染胶囊', $bobCardUi, 'title-pill');
+checkContains('无头衔用户作者行顺序保持 显示名 → @用户名', $bobCardUi, 'author-name');
+
+// Registration switch: closing hides every register entry and blocks POST /register
+dbExec($pdo, "INSERT INTO settings (key, value, updated_at) VALUES ('registration_open', '0', ?) ON CONFLICT(key) DO UPDATE SET value = '0'", [gmdate('c')]);
+$closedHomeUi = $visitor->get('/');
+$closedBarUi = appBarHtml($closedHomeUi->body);
+check('关闭注册后顶栏只保留登录（无注册按钮）', str_contains($closedBarUi, 'href="/login"') && !str_contains($closedBarUi, 'href="/register"') && !str_contains($closedBarUi, 'register-link'));
+checkNotContains('关闭注册后首页任何位置都不再出现注册入口', $closedHomeUi, 'href="/register"');
+$closedLoginUi = $visitor->get('/login');
+check('关闭注册后登录页隐藏注册链接', !str_contains($closedLoginUi->body, 'href="/register"') && !str_contains($closedLoginUi->body, '还没有账号'));
+$closedRegUi = $visitor->get('/register');
+checkStatus('关闭注册后 GET /register 显示暂停注册页（200）', $closedRegUi, 200);
+checkContains('暂停注册页标题文案', $closedRegUi, '当前暂停注册');
+checkNotContains('暂停注册页不渲染注册表单', $closedRegUi, 'name="password_confirm"');
+$usersBeforeClosed = (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
+$closedPostClient = new TestHttpClient($baseUrl);
+$closedPostPage = $closedPostClient->get('/login');
+$closedPost = $closedPostClient->post('/register', ['_csrf' => csrfFrom($closedPostPage), 'username' => 'blockeduser', 'password' => 'BlockedPass123!', 'password_confirm' => 'BlockedPass123!']);
+check('关闭注册时 POST /register 被拒绝（403）且不创建账号', $closedPost->status === 403 && (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn() === $usersBeforeClosed, 'status=' . $closedPost->status);
+dbExec($pdo, "UPDATE settings SET value = '1' WHERE key = 'registration_open'");
+checkContains('后台重新开启注册后顶栏注册按钮立即恢复', appBarHtml($visitor->get('/')->body), 'href="/register"');
+
+// Clean up injected title so the remaining sections see pristine data
+dbExec($pdo, 'UPDATE users SET title_id = NULL WHERE username = ?', ['alice']);
+dbExec($pdo, 'DELETE FROM titles WHERE id = ?', [$titleId]);
+
+// ---------------------------------------------------------------------------
 echo "\n== N. 删除 data/ 后回到未安装状态 ==\n";
 // Release the test's own SQLite handle first (Windows locks open files).
 $pdo = null;
@@ -837,8 +1187,8 @@ $removeTree($basePath . '/data');
 check('删除整个 data/ 目录后磁盘上不再存在配置与数据库', !is_dir($basePath . '/data'));
 $resetClient = new TestHttpClient($baseUrl);
 $afterReset = $resetClient->get('/');
-checkStatus('删除 data/ 后访问首页重定向到安装向导（302）', $afterReset, 302);
-check('删除 data/ 后重定向目标为 /install', $afterReset->location() === '/install');
+checkStatus('删除 data/ 后访问首页直接渲染安装向导（200，不重定向）', $afterReset, 200);
+checkContains('删除 data/ 后首页即安装页', $afterReset, '站点安装向导');
 $reinstallPage = $resetClient->get('/install');
 checkStatus('删除 data/ 后安装向导重新可用（200）', $reinstallPage, 200);
 checkContains('重装页面包含站点地址字段', $reinstallPage, 'name="site_url"');

@@ -1,21 +1,36 @@
 {% extends 'layout.html.twig' %}
 {% block title %}{% if active_tag %}#{{ active_tag }} · {% endif %}{{ settings.site_title }}{% endblock %}
 {% block content %}
-<section class="page-heading">
+{% if active_tag %}
+<section class="page-heading page-heading-compact">
   <div>
-    <h1 class="page-title">{% if active_tag %}标签 #{{ active_tag }}{% else %}时间线{% endif %}</h1>
-    <p class="page-subtitle">
-      {% if active_tag %}
-        共 {{ pagination.total }} 条笔记 · <a href="/">清除筛选</a>
-      {% elseif current_user %}
-        你好，{{ current_user.display_name }}
-      {% else %}
-        {{ settings.site_subtitle }}
-      {% endif %}
-    </p>
+    <h1 class="page-title">标签 #{{ active_tag }}</h1>
+    <p class="page-subtitle">共 {{ pagination.total }} 条笔记 · <a href="/">清除筛选</a></p>
   </div>
-  {% if current_user %}<a class="btn btn-primary" href="/memos/new">写笔记</a>{% endif %}
 </section>
+{% endif %}
+
+{% if current_user %}
+<section class="editor-wrap" aria-label="发布新笔记">
+  {% include 'partials/_editor.html.twig' with {'editor': {
+    'in_card': false,
+    'memo_id': null,
+    'content': '',
+    'visibility': 'public',
+    'form_action': '/memos',
+    'redirect_to': '/',
+    'submit_label': '发布'
+  }} %}
+</section>
+{% else %}
+<div class="login-prompt" role="note">
+  <span class="login-prompt-text">登录后即可发布笔记</span>
+  <span class="login-prompt-actions">
+    <a class="btn btn-primary btn-sm" href="/login">登录</a>
+    {% if settings.registration_open == '1' %}<a class="btn btn-ghost btn-sm" href="/register">注册</a>{% endif %}
+  </span>
+</div>
+{% endif %}
 
 {% if pinned_memos is not empty %}
 <section class="memo-group memo-group-pinned" aria-label="置顶笔记">
@@ -41,18 +56,20 @@
   {% endfor %}
 {% elseif pinned_memos is empty %}
   <div class="empty-state">
-    <div class="empty-icon" aria-hidden="true">✎</div>
+    <div class="empty-icon" aria-hidden="true">{{ icon('edit') }}</div>
     {% if active_tag %}
       <h2>没有找到标签 #{{ active_tag }} 下的笔记</h2>
       <p>试试其他标签，或清除筛选查看全部笔记。</p>
       <a class="btn btn-primary" href="/">清除筛选</a>
     {% else %}
-      <h2>还没有公开笔记</h2>
-      <p>{% if current_user %}写下第一条想法吧。{% else %}登录后即可发布你的第一条笔记。{% endif %}</p>
+      <h2>写下第一条想法吧</h2>
       {% if current_user %}
-        <a class="btn btn-primary" href="/memos/new">写笔记</a>
+        <p>在顶部编辑器里写下你的第一条笔记。</p>
+        <button type="button" class="btn btn-primary js-focus-editor">去写第一条</button>
       {% else %}
+        <p>登录后即可发布你的第一条笔记。</p>
         <a class="btn btn-primary" href="/login">登录</a>
+        {% if settings.registration_open == '1' %}<a class="btn btn-ghost" href="/register">注册</a>{% endif %}
       {% endif %}
     {% endif %}
   </div>

@@ -30,6 +30,8 @@ final class View
         $flash = $request->getAttribute('flash');
         $csrf = (string) ($request->getAttribute('csrf_token') ?? '');
 
+        $path = $request->getUri()->getPath();
+        $query = $request->getUri()->getQuery();
         $globals = [
             'settings' => $this->settings->all(),
             'current_user' => is_array($user) ? $user : null,
@@ -37,7 +39,9 @@ final class View
             'csrf_token' => $csrf,
             'app_url' => $this->config->appUrl(),
             'timezone' => (string) ($request->getAttribute('timezone') ?? DateGroup::DEFAULT_TIMEZONE),
-            'current_path' => $request->getUri()->getPath(),
+            'current_path' => $path,
+            'current_url' => $path . ($query !== '' ? '?' . $query : ''),
+            'search_query' => $path === '/search' ? (string) ($request->getQueryParams()['q'] ?? '') : '',
         ];
 
         $html = $this->twig->render($template, array_merge($globals, $data));

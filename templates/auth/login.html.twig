@@ -18,7 +18,11 @@
       </div>
       <button type="submit" class="btn btn-primary btn-block">登录</button>
     </form>
-    <p class="form-footnote">还没有账号？<a href="/register">注册</a></p>
+    {% if settings.registration_open == '1' %}
+      <p class="form-footnote">还没有账号？<a href="/register">注册</a></p>
+    {% else %}
+      <p class="form-footnote">当前暂停注册，已有账号可直接登录。</p>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

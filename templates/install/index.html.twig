@@ -7,7 +7,7 @@
 <title>安装向导 · 个人碎片笔记站</title>
 <link rel="stylesheet" href="/assets/app.css">
 </head>
-<body>
+<body class="install-body">
 <main class="page install-page">
   <div class="form-page">
     <div class="form-card install-card">
@@ -32,17 +32,59 @@
             <strong>安装被阻止：</strong>请先解决上面的未通过项，然后刷新本页重试。
           </div>
         {% endif %}
-        {% if not env.server.htaccess %}
-          <div class="alert alert-info">
-            <strong>需要手动添加的目录拒绝规则：</strong>当前服务器可能不读取 <code>.htaccess</code>。即使安装完成后台可用，也请在面板中添加以下规则，否则 <code>data/app.sqlite</code> 等文件可能被直接下载。
-            <pre class="code-block">{{ env.server.nginx_snippet }}</pre>
+      </section>
+
+      {% if probe.required %}
+      <section class="install-section install-probe" data-probe-state="{{ probe.state }}" aria-labelledby="nginx-title">
+        <h2 id="nginx-title" class="section-title">需要手动添加的 Nginx 规则（当前服务器：{{ env.server.software }}）</h2>
+
+        {% if probe.state == 'green' %}
+          <div class="alert alert-success probe-status probe-green" role="status">
+            <strong>Nginx 规则已生效（路由 + 目录保护）</strong>
+          </div>
+          <details class="probe-rules">
+            <summary>查看规则</summary>
+            {% include 'install/_nginx_notice.html.twig' %}
+          </details>
+        {% elseif probe.state == 'red' %}
+          <div class="alert alert-error probe-status probe-red" role="alert">
+            <strong>探测未通过，安装已禁用：</strong>
+            <ul class="probe-failed">
+              {% for item in probe.failed %}<li>{{ item }}</li>{% endfor %}
+            </ul>
+            <p>请按下方说明修改主机面板中的 Nginx 规则并保存，然后刷新本页重试。</p>
+          </div>
+          <div class="probe-rules probe-rules-open">
+            {% include 'install/_nginx_notice.html.twig' %}
+          </div>
+        {% else %}
+          <div class="alert alert-warn probe-status probe-yellow" role="status">
+            <strong>无法自动探测 Nginx 规则是否生效</strong>
+            <p>{{ probe.a.message }}；{{ probe.b.message }}</p>
+            <p>请先按下方说明配置规则，然后手动勾选确认（两项都勾选后才能提交安装）：</p>
+            <label class="checkbox-row">
+              <input type="checkbox" name="probe_confirm_route" value="1" form="install-form" class="js-probe-confirm" {{ confirm_route ? 'checked' : '' }}>
+              <span>我已确认 `/install` 可打开</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" name="probe_confirm_protect" value="1" form="install-form" class="js-probe-confirm" {{ confirm_protect ? 'checked' : '' }}>
+              <span>我已确认 `/templates/home.html.twig` 返回 404</span>
+            </label>
+          </div>
+          <div class="probe-rules probe-rules-open">
+            {% include 'install/_nginx_notice.html.twig' %}
           </div>
         {% endif %}
+
+        {% if env.server.nginx %}
+          <p class="probe-static-note">当前为 Nginx：路由与目录保护由面板中的 Nginx 规则提供，`.htaccess` 不生效</p>
+        {% endif %}
       </section>
+      {% endif %}
 
       <section class="install-section" aria-labelledby="form-title">
         <h2 id="form-title" class="section-title">站长账号与站点地址</h2>
-        <form method="post" action="/install" class="stack-form">
+        <form method="post" action="{{ form_action }}" id="install-form" class="stack-form js-install-form" data-probe-state="{{ probe.required ? probe.state : 'none' }}" data-env-ok="{{ env.ok ? '1' : '0' }}" data-nginx="{{ env.server.nginx ? '1' : '0' }}">
           <input type="hidden" name="_csrf" value="{{ csrf_token }}">
           <div class="field">
             <label class="field-label" for="site_url">站点地址</label>
@@ -68,7 +110,7 @@
             <label class="field-label" for="password_confirm">确认密码</label>
             <input class="input" id="password_confirm" name="password_confirm" type="password" required minlength="8" maxlength="72" autocomplete="new-password">
           </div>
-          <button type="submit" class="btn btn-primary btn-block" {{ env.ok ? '' : 'disabled' }}>完成安装并创建站长账号</button>
+          <button type="submit" class="btn btn-primary btn-block js-install-submit" {{ can_submit ? '' : 'disabled' }}>完成安装并创建站长账号</button>
         </form>
       </section>
 
@@ -78,5 +120,6 @@
     </div>
   </div>
 </main>
+<script src="/assets/app.js" defer></script>
 </body>
 </html>

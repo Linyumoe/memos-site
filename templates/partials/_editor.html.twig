@@ -1,0 +1,91 @@
+{% set in_card = editor.in_card|default(false) %}
+{% set editor_id = editor.memo_id ? 'editor-memo-' ~ editor.memo_id : 'editor' %}
+{% set visibility = editor.visibility|default('public') %}
+<div class="editor {{ in_card ? 'editor-in-card' : 'editor-home' }} js-editor" id="{{ editor_id }}" data-editor data-in-card="{{ in_card ? '1' : '0' }}" data-draft-key="u{{ current_user.id }}:{{ editor.memo_id ? 'm' ~ editor.memo_id : 'new' }}"{% if editor.memo_id %} data-memo-id="{{ editor.memo_id }}"{% endif %}>
+  <form method="post" action="{{ editor.form_action }}" class="editor-form js-editor-form">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="redirect_to" value="{{ editor.redirect_to }}">
+    <input type="hidden" name="visibility" value="{{ visibility }}" class="js-visibility-value">
+
+    {% if not in_card %}
+      <button type="button" class="editor-collapsed js-editor-open" aria-expanded="false" aria-controls="{{ editor_id }}-body">
+        <span class="avatar avatar-sm" style="--avatar-bg: {{ avatar_color(current_user.id) }}" aria-hidden="true">{{ initial(current_user.display_name) }}</span>
+        <span class="editor-collapsed-text">写点什么…</span>
+      </button>
+    {% endif %}
+
+    <div class="editor-body" id="{{ editor_id }}-body">
+      <div class="editor-tabs" role="tablist" aria-label="编辑模式">
+        <button type="button" class="editor-tab is-active js-editor-tab" role="tab" aria-selected="true" data-tab="write">写</button>
+        <button type="button" class="editor-tab js-editor-tab" role="tab" aria-selected="false" data-tab="preview">预览</button>
+        {% if not in_card %}<button type="button" class="editor-collapse js-editor-close">收起</button>{% endif %}
+      </div>
+      <div class="editor-pane" data-pane="write">
+        <textarea id="{{ editor_id }}-content" name="content" class="editor-textarea js-editor-input" rows="{{ in_card ? 4 : 3 }}" maxlength="10000" placeholder="写点什么… 支持 #标签" aria-label="笔记正文" required>{{ editor.content|default('') }}</textarea>
+      </div>
+      <div class="editor-pane editor-preview memo-content" data-pane="preview" hidden></div>
+
+      <div class="editor-toolbar" role="toolbar" aria-label="格式工具栏">
+        <button type="button" class="tool-btn js-md" data-md="bold" aria-label="粗体" data-tooltip="粗体 (Ctrl+B)">{{ icon('bold') }}</button>
+        <button type="button" class="tool-btn js-md" data-md="italic" aria-label="斜体" data-tooltip="斜体 (Ctrl+I)">{{ icon('italic') }}</button>
+        <button type="button" class="tool-btn js-md" data-md="strike" aria-label="删除线" data-tooltip="删除线">{{ icon('strike') }}</button>
+        <button type="button" class="tool-btn js-md" data-md="heading" aria-label="标题" data-tooltip="标题（H2 / H3 / 正文循环）">{{ icon('heading') }}</button>
+        <button type="button" class="tool-btn js-md" data-md="sup" aria-label="上标" data-tooltip="上标 x²">{{ icon('sup') }}</button>
+        <button type="button" class="tool-btn js-md" data-md="sub" aria-label="下标" data-tooltip="下标 x₂">{{ icon('sub') }}</button>
+        <button type="button" class="tool-btn js-md" data-md="quote" aria-label="引用" data-tooltip="引用">{{ icon('quote') }}</button>
+        <button type="button" class="tool-btn js-md" data-md="code" aria-label="代码" data-tooltip="代码（行内 / 代码块）">{{ icon('code') }}</button>
+        <button type="button" class="tool-btn js-md" data-md="link" aria-label="链接" data-tooltip="链接">{{ icon('link') }}</button>
+        <button type="button" class="tool-btn js-md" data-md="ul" aria-label="无序列表" data-tooltip="无序列表">{{ icon('ul') }}</button>
+        <button type="button" class="tool-btn js-md" data-md="ol" aria-label="有序列表" data-tooltip="有序列表">{{ icon('ol') }}</button>
+        <button type="button" class="tool-btn js-md" data-md="task" aria-label="任务清单" data-tooltip="任务清单">{{ icon('task') }}</button>
+        <button type="button" class="tool-btn js-md" data-md="hr" aria-label="分割线" data-tooltip="分割线">{{ icon('hr') }}</button>
+        <button type="button" class="tool-btn js-md" data-md="table" aria-label="表格" data-tooltip="插入表格">{{ icon('table') }}</button>
+        {# 图片按钮 M2 起显示（v1.5 规格），M1 不渲染 #}
+      </div>
+
+      <div class="editor-actions">
+        <div class="menu-wrap visibility-menu js-menu" data-menu>
+          <button type="button" class="visibility-btn js-visibility-toggle" aria-haspopup="menu" aria-expanded="false" aria-label="可见性：{{ visibility_label(visibility) }}">
+            <span class="visibility-icon js-visibility-icon" data-visibility="{{ visibility }}">{{ visibility == 'login' ? icon('group') : (visibility == 'private' ? icon('lock') : icon('public')) }}</span>
+            <span class="visibility-label js-visibility-label">{{ visibility_label(visibility) }}</span>
+            <span class="visibility-caret" aria-hidden="true">{{ icon('arrow_drop_down') }}</span>
+          </button>
+          <div class="menu-panel visibility-panel" role="menu" aria-label="选择可见性" hidden>
+            <button type="button" class="menu-option js-visibility-option" role="menuitemradio" aria-checked="{{ visibility == 'public' ? 'true' : 'false' }}" data-value="public" data-label="公开" data-icon="public">
+              <span class="menu-option-icon">{{ icon('public') }}</span>
+              <span class="menu-option-text"><span class="menu-option-title">公开</span><span class="menu-option-sub">所有人可见，出现在时间线、搜索与用户主页</span></span>
+              <span class="menu-option-check" aria-hidden="true">{{ icon('check') }}</span>
+            </button>
+            <button type="button" class="menu-option js-visibility-option" role="menuitemradio" aria-checked="{{ visibility == 'login' ? 'true' : 'false' }}" data-value="login" data-label="仅登录" data-icon="group">
+              <span class="menu-option-icon">{{ icon('group') }}</span>
+              <span class="menu-option-text"><span class="menu-option-title">仅登录</span><span class="menu-option-sub">仅登录用户可见，访客访问链接会看到 404</span></span>
+              <span class="menu-option-check" aria-hidden="true">{{ icon('check') }}</span>
+            </button>
+            <button type="button" class="menu-option js-visibility-option" role="menuitemradio" aria-checked="{{ visibility == 'private' ? 'true' : 'false' }}" data-value="private" data-label="仅自己" data-icon="lock">
+              <span class="menu-option-icon">{{ icon('lock') }}</span>
+              <span class="menu-option-text"><span class="menu-option-title">仅自己</span><span class="menu-option-sub">只有你自己可见（站长也不能查看）</span></span>
+              <span class="menu-option-check" aria-hidden="true">{{ icon('check') }}</span>
+            </button>
+          </div>
+        </div>
+        <div class="editor-status">
+          <span class="editor-count js-editor-count" aria-live="off">0 / 10000</span>
+          <span class="editor-draft js-editor-draft" aria-live="polite"></span>
+        </div>
+        <div class="editor-buttons">
+          {% if in_card %}
+            <button type="button" class="btn btn-text btn-sm js-edit-cancel">取消</button>
+          {% else %}
+            <details class="more-menu js-more-menu">
+              <summary class="icon-btn" aria-label="更多操作" data-tooltip="更多">{{ icon('more_horiz') }}</summary>
+              <div class="menu-panel more-panel">
+                <button type="button" class="menu-item js-editor-discard">{{ icon('delete') }}<span>丢弃草稿</span></button>
+              </div>
+            </details>
+          {% endif %}
+          <button type="submit" class="btn btn-primary btn-sm js-editor-submit">{{ editor.submit_label|default('发布') }}</button>
+        </div>
+      </div>
+    </div>
+  </form>
+</div>

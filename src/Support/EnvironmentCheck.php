@@ -5,27 +5,45 @@ declare(strict_types=1);
 namespace App\Support;
 
 /**
- * Environment self-check shown by the /install wizard (and testable with
- * simulated values through $overrides).
+ * Environment self-check shown by the web installer (testable with simulated
+ * values through $overrides).
+ *
+ * SPEC v1.2: fileinfo is optional (fallback getimagesize()), required
+ * extensions are pdo_sqlite, mbstring and openssl. gd/imagick only warn in M1.
  */
 final class EnvironmentCheck
 {
     /** @var list<string> */
-    public const REQUIRED_EXTENSIONS = ['pdo_sqlite', 'mbstring', 'fileinfo', 'openssl'];
+    public const REQUIRED_EXTENSIONS = ['pdo_sqlite', 'mbstring', 'openssl'];
 
+    /**
+     * Nginx rules validated on the real host (SPEC v1.4). Kept here so the
+     * installer page and README share the exact same snippet.
+     */
     public const NGINX_SNIPPET = <<<'NGINX'
-# Nginx / 不读取 .htaccess 的服务器：在站点 server 块中添加
-location ~ ^/(?:data|src|templates|vendor|tests|\.git|\.github)(?:/|$) {
-    deny all;
-}
-location ~ /\.(?!well-known) {
-    deny all;
-}
-location ~ ^/(?:composer\.(?:json|lock)|README\.md|SPEC\.md)$ {
-    deny all;
-}
+# 1. 除真实存在的静态文件外，所有路径交给 index.php（/install、/m/... 等页面路径依赖它）
 location / {
     try_files $uri $uri/ /index.php?$query_string;
+}
+
+# 2. 拒绝直接访问源码、模板、数据目录（含 SQLite 数据库与图片目录）
+location ~ ^/(?:data|src|templates|vendor|tests|\.git|\.github)(?:/|$) {
+    return 404;
+}
+
+# 3. 拒绝点文件（保留 Let's Encrypt 用的 /.well-known/）
+location ~ /\.(?!well-known/) {
+    return 404;
+}
+
+# 4. 兜底：敏感后缀在任何位置都不可下载
+location ~* \.(?:sqlite|sqlite3|db|twig|md|lock|log|zip)$ {
+    return 404;
+}
+
+# 5. 部署元数据
+location ~ ^/(?:composer\.json|composer\.lock)$ {
+    return 404;
 }
 NGINX;
 
@@ -36,7 +54,7 @@ NGINX;
      *   blocking: list<string>,
      *   warnings: list<string>,
      *   checks: list<array{label: string, status: string, detail: string}>,
-     *   server: array{software: string, htaccess: bool, nginx_snippet: string}
+     *   server: array{software: string, htaccess: bool, nginx: bool, nginx_snippet: string}
      * }
      */
     public static function evaluate(string $basePath, array $overrides = []): array
@@ -70,6 +88,12 @@ NGINX;
             $message = '缺少必需扩展：' . implode('、', $missing) . '（需要 ' . implode('、', self::REQUIRED_EXTENSIONS) . '）';
             $blocking[] = $message;
             $checks[] = ['label' => '必需扩展', 'status' => 'error', 'detail' => $message];
+        }
+
+        if (in_array('fileinfo', $loaded, true)) {
+            $checks[] = ['label' => 'fileinfo（可选）', 'status' => 'ok', 'detail' => 'fileinfo 已启用（优先用于图片 MIME 校验）'];
+        } else {
+            $checks[] = ['label' => 'fileinfo（可选）', 'status' => 'warn', 'detail' => '可选，缺失时图片 MIME 校验改用 getimagesize() 回退'];
         }
 
         $gdWebp = array_key_exists('gd_webp', $overrides)
@@ -121,10 +145,11 @@ NGINX;
         $software = trim((string) ($overrides['server_software'] ?? ($_SERVER['SERVER_SOFTWARE'] ?? '')));
         $displaySoftware = $software !== '' ? $software : '未知（可能是 PHP 内置服务器）';
         $readsHtaccess = (bool) preg_match('/apache|litespeed/i', $software);
+        $isNginx = stripos($software, 'nginx') !== false;
         if ($readsHtaccess) {
             $checks[] = ['label' => 'Web 服务器与访问保护', 'status' => 'ok', 'detail' => $displaySoftware . '：会读取 .htaccess，安装时将写入 data/.htaccess 拒绝直接访问'];
         } else {
-            $message = '当前服务器（' . $displaySoftware . '）可能不读取 .htaccess：请按 README 在站点配置中添加 Nginx 拒绝规则，保护 data/、src/、templates/、vendor/ 等目录';
+            $message = '当前服务器（' . $displaySoftware . '）不读取 .htaccess：请按安装页提示在主机面板配置 Nginx 规则，并通过双探测确认路由与目录保护均已生效';
             $warnings[] = $message;
             $checks[] = ['label' => 'Web 服务器与访问保护', 'status' => 'warn', 'detail' => $message];
         }
@@ -137,6 +162,7 @@ NGINX;
             'server' => [
                 'software' => $displaySoftware,
                 'htaccess' => $readsHtaccess,
+                'nginx' => $isNginx,
                 'nginx_snippet' => self::NGINX_SNIPPET,
             ],
         ];

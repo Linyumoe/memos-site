@@ -147,6 +147,7 @@ final class Application
 
         $app->get('/memos/new', [$memoController, 'createForm'])->add($requireLogin);
         $app->post('/memos', [$memoController, 'store'])->add($requireLogin);
+        $app->post('/preview', [$memoController, 'preview'])->add($requireLogin);
         $app->get('/memos/{id:[0-9]+}/edit', [$memoController, 'editForm'])->add($requireLogin);
         $app->post('/memos/{id:[0-9]+}/pin', [$memoController, 'togglePin'])->add($requireLogin);
         $app->post('/memos/{id:[0-9]+}/delete', [$memoController, 'destroy'])->add($requireLogin);
@@ -165,6 +166,15 @@ final class Application
         };
         $app->map(['GET', 'POST'], '/install', $installGone);
         $app->map(['GET', 'POST'], '/install/', $installGone);
+        $app->map(['GET', 'POST'], '/install.php', $installGone);
+
+        // Fixed marker used by the installer's route probe (also handled for the
+        // uninstalled state in Kernel/InstallHandler).
+        $app->get('/__health', static function (ServerRequestInterface $request, ResponseInterface $response): ResponseInterface {
+            $response->getBody()->write(\App\Support\InstallationProbe::HEALTH_MARKER);
+            return $response->withHeader('Content-Type', 'text/plain; charset=utf-8')
+                ->withHeader('Cache-Control', 'no-store');
+        });
 
         return [$app, $config];
     }

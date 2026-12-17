@@ -1,0 +1,6 @@
+<p>当前服务器是 <strong>Nginx</strong>，它<strong>不会读取 <code>.htaccess</code></strong>（程序自带的 <code>.htaccess</code> 与 <code>data/.htaccess</code> 在这里不生效）。请打开主机面板，在「伪静态 / URL 重写 / Nginx 配置 / 站点配置」中加入下面的规则并保存，然后刷新本页：</p>
+<p>① 第一条把 <code>/install</code>、<code>/m/{id}</code>、<code>/u/{用户名}</code> 等页面路径交给 <code>index.php</code>（没有它这些路径全是 404，站点装完后除首页外无法正常使用）；</p>
+<p>② 其余几条挡住 <code>data/</code>、<code>src/</code>、<code>templates/</code>、<code>vendor/</code> 等目录和 <code>.sqlite / .twig / .md / .zip / .log</code> 等文件——<strong>不配的话，安装后 <code>data/app.sqlite</code>（含全部笔记、用户名和密码哈希）会被任何人直接下载</strong>。</p>
+<p>保存后刷新本页（首页本身就能打开本页，不依赖规则是否生效）。也可自行验证：<code>/install</code> 应能打开；<code>/templates/home.html.twig</code>、<code>/data/app.sqlite</code> 应返回 <strong>404</strong>。</p>
+<p>若保存报 <code>duplicate location "/"</code>，说明面板已有 <code>location /</code>：只把 <code>try_files</code> 那一行替换/合并进去，其余规则另起行保留；若面板完全不支持粘贴 <code>location</code>，请提交工单请主机商添加，或换支持 Apache 的主机。<strong>规则生效前不要提交安装。</strong></p>
+<pre class="code-block">{{ env.server.nginx_snippet }}</pre>

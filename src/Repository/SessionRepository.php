@@ -33,10 +33,12 @@ final class SessionRepository
             'SELECT s.id AS session_id, s.user_id AS session_user_id, s.expires_at, s.revoked_at,
                     s.last_seen_at, s.created_at AS session_created_at,
                     u.id, u.username, u.display_name, u.password_hash, u.role, u.status,
-                    u.must_change_password, u.storage_quota_bytes, u.created_at, u.updated_at,
-                    u.last_login_at
+                    u.must_change_password, u.storage_quota_bytes, u.avatar_key, u.avatar_updated_at,
+                    u.title_id, t.name AS title_name, t.color AS title_color,
+                    u.created_at, u.updated_at, u.last_login_at
              FROM sessions s
              JOIN users u ON u.id = s.user_id
+             LEFT JOIN titles t ON t.id = u.title_id
              WHERE s.token_hash = ?
              LIMIT 1'
         );

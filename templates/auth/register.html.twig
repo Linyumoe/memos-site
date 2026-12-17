@@ -3,7 +3,7 @@
 {% block content %}
 <div class="form-page">
   <div class="form-card form-card-narrow">
-    <h1 class="page-title">注册</h1>
+    <h1 class="page-title">{{ registration_open ? '注册' : '当前暂停注册' }}</h1>
     {% if error %}<div class="alert alert-error" role="alert">{{ error }}</div>{% endif %}
 
     {% if registration_open %}

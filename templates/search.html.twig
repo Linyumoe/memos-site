@@ -6,6 +6,7 @@
     <h1 class="page-title">搜索</h1>
     <p class="page-subtitle">按正文、标签、作者用户名或显示名搜索</p>
   </div>
+  {% if current_user %}<a class="btn btn-primary btn-sm js-focus-editor" href="/#editor">写笔记</a>{% endif %}
 </section>
 
 <form class="search-page-form" action="/search" method="get" role="search">

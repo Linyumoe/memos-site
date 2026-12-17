@@ -22,7 +22,11 @@ final class UserRepository
      */
     public function findById(int $id): ?array
     {
-        $stmt = $this->pdo->prepare('SELECT * FROM users WHERE id = ?');
+        $stmt = $this->pdo->prepare(
+            'SELECT u.*, t.name AS title_name, t.color AS title_color
+             FROM users u LEFT JOIN titles t ON t.id = u.title_id
+             WHERE u.id = ?'
+        );
         $stmt->execute([$id]);
         $row = $stmt->fetch();
         return is_array($row) ? $row : null;
@@ -33,7 +37,11 @@ final class UserRepository
      */
     public function findByUsername(string $username): ?array
     {
-        $stmt = $this->pdo->prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE LIMIT 1');
+        $stmt = $this->pdo->prepare(
+            'SELECT u.*, t.name AS title_name, t.color AS title_color
+             FROM users u LEFT JOIN titles t ON t.id = u.title_id
+             WHERE u.username = ? COLLATE NOCASE LIMIT 1'
+        );
         $stmt->execute([$username]);
         $row = $stmt->fetch();
         return is_array($row) ? $row : null;

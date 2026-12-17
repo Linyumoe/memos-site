@@ -5,7 +5,6 @@
     "license": "MIT",
     "require": {
         "php": ">=8.2",
-        "ext-fileinfo": "*",
         "ext-json": "*",
         "ext-mbstring": "*",
         "ext-openssl": "*",

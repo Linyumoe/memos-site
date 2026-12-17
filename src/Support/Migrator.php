@@ -185,6 +185,29 @@ final class Migrator
                    SELECT RAISE(ABORT, 'last_owner_protected');
                  END",
             ],
+            // SPEC v1.10: titles/user_titles + users.title_id/avatar_key columns are
+            // created in M1 as a read-only reservation (full title features in M3,
+            // custom avatar upload in M2).
+            '002_m1_titles_and_avatars' => [
+                "CREATE TABLE titles (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    color TEXT NOT NULL DEFAULT 'auto' CHECK (color IN ('auto', 'primary', 'secondary', 'tertiary', 'rose', 'amber', 'emerald', 'sky', 'violet')),
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )",
+                "CREATE TABLE user_titles (
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    title_id INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
+                    granted_at TEXT NOT NULL,
+                    granted_by INTEGER NULL,
+                    PRIMARY KEY (user_id, title_id)
+                )",
+                'CREATE INDEX idx_user_titles_title ON user_titles(title_id)',
+                'ALTER TABLE users ADD COLUMN avatar_key TEXT NULL',
+                'ALTER TABLE users ADD COLUMN avatar_updated_at TEXT NULL',
+                "ALTER TABLE users ADD COLUMN title_id INTEGER NULL REFERENCES titles(id) ON DELETE SET NULL",
+            ],
         ];
     }
 }

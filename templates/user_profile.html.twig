@@ -4,10 +4,15 @@
 <section class="profile-card card">
   <span class="avatar avatar-lg" style="--avatar-bg: {{ avatar_color(profile.id) }}">{{ initial(profile.display_name) }}</span>
   <div class="profile-info">
-    <h1 class="page-title">{{ profile.display_name }}{% if profile.role == 'owner' %} <span class="badge badge-owner">站长</span>{% endif %}</h1>
+    <div class="profile-heading">
+      <h1 class="page-title">{{ profile.display_name }}</h1>
+      {% if profile.title_name %}<span class="title-pill title-{{ title_color_class(profile.title_color) }}" title="{{ profile.title_name }}" aria-label="头衔：{{ profile.title_name }}">{{ profile.title_name }}</span>{% endif %}
+      {% if profile.role == 'owner' %}<span class="badge badge-owner">站长</span>{% endif %}
+    </div>
     <p class="page-subtitle">@{{ profile.username }} · 加入于 {{ absolute_time(profile.created_at, timezone) }}</p>
     <p class="page-subtitle">{{ pagination.total }} 条可见笔记</p>
   </div>
+  {% if current_user %}<a class="btn btn-primary btn-sm js-focus-editor" href="/#editor">写笔记</a>{% endif %}
 </section>
 
 {% if pinned_memos is not empty %}
@@ -34,7 +39,7 @@
   {% endfor %}
 {% elseif pinned_memos is empty %}
   <div class="empty-state">
-    <div class="empty-icon" aria-hidden="true">✎</div>
+    <div class="empty-icon" aria-hidden="true">{{ icon('edit') }}</div>
     <h2>还没有可见的笔记</h2>
     <p>这个用户暂时没有你可见的笔记。</p>
   </div>

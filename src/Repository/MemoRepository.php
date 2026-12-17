@@ -14,7 +14,8 @@ final class MemoRepository
     }
 
     private const SELECT_COLUMNS = 'm.id, m.user_id, m.content, m.visibility, m.pinned, m.created_at, m.updated_at,
-        u.username, u.display_name, u.role AS author_role, u.status AS author_status';
+        u.username, u.display_name, u.role AS author_role, u.status AS author_status,
+        u.title_id, t.name AS title_name, t.color AS title_color';
 
     /**
      * @return array<string, mixed>|null
@@ -25,6 +26,7 @@ final class MemoRepository
         $stmt = $this->pdo->prepare(
             'SELECT ' . self::SELECT_COLUMNS . '
              FROM memos m JOIN users u ON u.id = m.user_id
+             LEFT JOIN titles t ON t.id = u.title_id
              WHERE m.id = ? AND ' . $scope . '
              LIMIT 1'
         );
@@ -41,6 +43,7 @@ final class MemoRepository
         [$where, $params] = $this->where($viewerId, $tag);
         $sql = 'SELECT ' . self::SELECT_COLUMNS . '
                 FROM memos m JOIN users u ON u.id = m.user_id
+                LEFT JOIN titles t ON t.id = u.title_id
                 WHERE ' . $where . '
                 ORDER BY m.pinned DESC, m.created_at DESC, m.id DESC
                 LIMIT ? OFFSET ?';
@@ -68,6 +71,7 @@ final class MemoRepository
         $stmt = $this->pdo->prepare(
             'SELECT ' . self::SELECT_COLUMNS . '
              FROM memos m JOIN users u ON u.id = m.user_id
+             LEFT JOIN titles t ON t.id = u.title_id
              WHERE m.user_id = ? AND ' . $scope . '
              ORDER BY m.pinned DESC, m.created_at DESC, m.id DESC
              LIMIT ? OFFSET ?'
@@ -95,6 +99,7 @@ final class MemoRepository
         $stmt = $this->pdo->prepare(
             'SELECT ' . self::SELECT_COLUMNS . '
              FROM memos m JOIN users u ON u.id = m.user_id
+             LEFT JOIN titles t ON t.id = u.title_id
              WHERE ' . $where . '
              ORDER BY m.pinned DESC, m.created_at DESC, m.id DESC
              LIMIT ? OFFSET ?'

@@ -79,8 +79,9 @@ final class MemoController extends BaseController
         }
 
         $id = $this->memos->create((int) $user['id'], $content, $visibility, Clock::now());
+        $target = $this->safeNext($post['redirect_to'] ?? null, '/m/' . $id);
         $response = Flash::attach($response, 'success', '已发布', $this->config);
-        return $this->redirect($response, '/m/' . $id);
+        return $this->redirect($response, $target);
     }
 
     public function editForm(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
@@ -125,8 +126,9 @@ final class MemoController extends BaseController
             return $this->renderForm($request, $response, 'edit', $content, $visibility, $error, 422, null, (int) $memo['id']);
         }
         $this->memos->update((int) $memo['id'], $content, $visibility, Clock::now());
+        $target = $this->safeNext($post['redirect_to'] ?? null, '/m/' . (int) $memo['id']);
         $response = Flash::attach($response, 'success', '已保存', $this->config);
-        return $this->redirect($response, '/m/' . (int) $memo['id']);
+        return $this->redirect($response, $target);
     }
 
     public function togglePin(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
@@ -141,8 +143,10 @@ final class MemoController extends BaseController
         }
         $pinned = (int) $memo['pinned'] === 1;
         $this->memos->setPinned((int) $memo['id'], !$pinned, Clock::now());
+        $post = $this->post($request);
+        $target = $this->safeNext($post['return'] ?? null, '/m/' . (int) $memo['id']);
         $response = Flash::attach($response, 'success', $pinned ? '已取消置顶' : '已置顶', $this->config);
-        return $this->redirect($response, '/m/' . (int) $memo['id']);
+        return $this->redirect($response, $target);
     }
 
     public function destroy(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
@@ -160,8 +164,36 @@ final class MemoController extends BaseController
             throw new HttpForbiddenException($request, '只能删除自己的笔记');
         }
         $this->memos->delete((int) $memo['id']);
+        $post = $this->post($request);
+        $target = $this->safeNext($post['return'] ?? null, '/');
+        if (str_starts_with($target, '/m/')) {
+            $target = '/';
+        }
         $response = Flash::attach($response, 'success', '已删除', $this->config);
-        return $this->redirect($response, '/');
+        return $this->redirect($response, $target);
+    }
+
+    /**
+     * Renders the editor's "预览" tab through the exact same content filter as
+     * published notes (escape + tag markup), returned as JSON for the client.
+     */
+    public function preview(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
+    {
+        $user = $this->user($request);
+        if ($user === null) {
+            $response->getBody()->write(json_encode(['error' => '请先登录'], JSON_UNESCAPED_UNICODE));
+            return $response->withStatus(401)->withHeader('Content-Type', 'application/json; charset=utf-8');
+        }
+        $post = $this->post($request);
+        $content = (string) ($post['content'] ?? '');
+        if (mb_strlen($content, 'UTF-8') > 10000) {
+            $content = mb_substr($content, 0, 10000, 'UTF-8');
+        }
+        $html = $this->view->twig()->createTemplate('{{ content|content }}')->render(['content' => $content]);
+        $response->getBody()->write(json_encode(['html' => $html], JSON_UNESCAPED_UNICODE));
+        return $response
+            ->withHeader('Content-Type', 'application/json; charset=utf-8')
+            ->withHeader('Cache-Control', 'no-store');
     }
 
     /**
