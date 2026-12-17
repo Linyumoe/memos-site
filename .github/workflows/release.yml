@@ -35,7 +35,7 @@ jobs:
           mkdir -p build
           cp -R index.php install.php .htaccess assets src templates vendor composer.json composer.lock build/
           # README.md / SPEC.md / data/ / any zip must never sit in the site root after extraction
-          if find build \( -type f \( -name 'README.md' -o -name 'SPEC.md' -o -name '*.zip' \) -o -path 'build/data/*' \) | grep -q .; then
+          if find build -maxdepth 1 \( -name 'README.md' -o -name 'SPEC.md' -o -name '*.zip' -o -name 'data' \) | grep -q .; then
             echo "Forbidden file found in deploy package" >&2
             exit 1
           fi
